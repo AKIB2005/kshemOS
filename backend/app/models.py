@@ -3,6 +3,7 @@ Pydantic models shared across KshemOS backend routers.
 """
 from __future__ import annotations
 import math
+import uuid
 from mimetypes import guess_type
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
@@ -285,10 +286,14 @@ class Incident(BaseModel):
     opened_at: int = Field(..., description="Epoch milliseconds")
     first_response_at: Optional[int]
     resolved_at: Optional[int]
- feat/732-analyst-shift-handover
     resolution_review_status: str = "not_reviewed"
-    resolution_reviews: list[dict] = []
-
+    resolution_reviews: list[dict] = Field(default_factory=list)
+    closure_requirements: list[str] = Field(default_factory=list)
+    closure_checklist: dict[str, bool] = Field(default_factory=dict)
+    response_target_ms: Optional[int] = None
+    resolution_target_ms: Optional[int] = None
+    response_due_at: Optional[int] = None
+    resolution_due_at: Optional[int] = None
     updated_at: Optional[int] = Field(
         None, description="Epoch milliseconds of the last mutation"
     )
@@ -346,6 +351,8 @@ class IncidentUpdateRequest(BaseModel):
     severity: Optional[Severity] = None
     assigned_to: Optional[str] = Field(None, description="Officer code; empty string unassigns")
     linked_account: Optional[str] = Field(None, description="Account ID; empty string unlinks")
+    closure_requirements: Optional[list[str]] = None
+    closure_checklist: Optional[dict[str, bool]] = None
     notes: Optional[str] = Field(
         None, description="Append a field note to the incident timeline"
     )
@@ -768,7 +775,6 @@ class InAppAdvisoryFeedItem(BaseModel):
     expires_at: str
     is_expired: bool
     action_checklist: List[str] = Field(default_factory=list)
-
 
 
 # ---------- Automated Chain of Custody & Evidence Vault ----------
@@ -2524,7 +2530,6 @@ class FreezeStatsResponse(BaseModel):
     average_bank_latency_ms: float
     total_amount_protected_inr: float
 
- feat/732-analyst-shift-handover
 # ---------- Incident Resolution Quality Reviews ----------
 
 class ResolutionReviewRequest(BaseModel):
@@ -2532,7 +2537,7 @@ class ResolutionReviewRequest(BaseModel):
     documentation_rating: int = Field(ge=1, le=5)
     feedback: str = Field(min_length=1, max_length=2000)
 
-     # ============================================================
+# ============================================================
 # OFFLINE-FIRST FIELD SEIZURE & DEVICE TRIAGE COMPANION MODELS
 # ============================================================
 
@@ -3245,7 +3250,6 @@ class ProtectedBrandInfo(BaseModel):
 class ProtectedBrandDirectoryResponse(BaseModel):
     total_protected_brands: int
     brands: List[ProtectedBrandInfo]
-
 
 
 # =============================================================================
@@ -4030,6 +4034,3 @@ class PhishHeuristicEvaluationResponse(BaseModel):
     matched_takedown_notice_id: Optional[str] = None
     recommended_action: str
     killswitch_deep_link: str
-
-
-
