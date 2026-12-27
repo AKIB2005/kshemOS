@@ -176,7 +176,11 @@ def check_route_tables(root: Path, files: list[Path], spec: dict) -> list[Findin
     cell = re.compile(r"^\s*\|\s*\x60?(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\x60?\s*\|\s*\x60?(/[^\s|\x60]+)\x60?\s*\|", re.I)
     for markdown in files:
         enabled = False
-        for number, line in enumerate(markdown.read_text(encoding="utf-8-sig").splitlines(), 1):
+        previous = 0
+        for number, line in strip_fences(markdown.read_text(encoding="utf-8-sig")):
+            if number != previous + 1:
+                enabled = False  # A fenced example ends any active route table.
+            previous = number
             if line.strip() == "<!-- api-routes:check -->":
                 enabled = True
                 continue

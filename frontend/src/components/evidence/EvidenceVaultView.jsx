@@ -730,7 +730,7 @@ export default function EvidenceVaultView({ activeCaseId = null }) {
                             </div>
                             <div>
                               Size: {Number(item.file_size_bytes || 0).toLocaleString()} bytes
-                              <span className="mx-2">•</span>
+                              <span className="mx-2">â€¢</span>
                               Uploaded: {item.uploaded_at || item.created_at || item.ingested_at
                                 ? new Date(item.uploaded_at || item.created_at || item.ingested_at).toLocaleString()
                                 : 'Date unavailable'}

@@ -92,3 +92,25 @@ def test_cli_with_supplied_openapi(tmp_path):
     assert validator.main(["--root", str(root), "--openapi", str(openapi)]) == 0
     (root / "docs" / "guide.md").write_text('\x60\x60\x60api-contract\nGET /api/not-found\n\x60\x60\x60\n')
     assert validator.main(["--root", str(root), "--openapi", str(openapi)]) == 1
+
+def test_route_table_markers_inside_fences_are_ignored(tmp_path):
+    root = setup(tmp_path)
+    (root / "docs" / "guide.md").write_text(
+        "~~~md\n"
+        "<!-- api-routes:check -->\n"
+        "| Method | Path |\n|---|---|\n"
+        "| POST | /api/fictional |\n"
+        "~~~\n"
+        "<!-- api-routes:check -->\n"
+        "| POST | /api/items/123 |\n"
+        "~~~text\n"
+        "| GET | /api/fictional |\n"
+        "~~~\n"
+        "| GET | /api/also-fictional |\n"
+        "\n<!-- api-routes:check -->\n"
+        "| GET | /api/items/123 |\n"
+    )
+    errors = validator.check_route_tables(root, validator.markdown_files(root), schema())
+    assert len(errors) == 1
+    assert errors[0].line == 15
+    assert "method" in errors[0].message
