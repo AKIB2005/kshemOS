@@ -372,6 +372,68 @@ export function computeDemandTrend(incidents, regions, now, windowHours = 6) {
   });
 }
 
+/**
+ * Forecasts next-window incident demand using four completed historical windows.
+ * This is a lightweight baseline, not an automatic incident classifier.
+ */
+export function forecastIncidentDemand(incidents, regions, now, windowHours = 6) {
+  const windowMs = windowHours * HOUR;
+
+  return regions.map((region) => {
+    const historical = Array.from({ length: 4 }, (_, index) => {
+      const end = now - index * windowMs;
+      const start = end - windowMs;
+
+      return incidents.filter((incident) =>
+        incident.region === region &&
+        Number.isFinite(Number(incident.opened_at)) &&
+        incident.opened_at > start &&
+        incident.opened_at <= end
+      );
+    }).reverse();
+
+    const counts = historical.map((window) => window.length);
+    const total = counts.reduce((sum, count) => sum + count, 0);
+
+    const categoryTotals = {};
+    historical.flat().forEach((incident) => {
+      const category = incident.category || 'Uncategorized';
+      categoryTotals[category] = (categoryTotals[category] || 0) + 1;
+    });
+
+    if (total < 3) {
+      return {
+        region,
+        predicted: null,
+        confidence: 'insufficient_data',
+        historical_counts: counts,
+        category_totals: categoryTotals,
+        limitation: 'At least three historical incidents are required.',
+      };
+    }
+
+    const average = total / counts.length;
+    const variance = counts.reduce(
+      (sum, count) => sum + (count - average) ** 2, 0
+    ) / counts.length;
+    const coefficientOfVariation = average > 0
+      ? Math.sqrt(variance) / average
+      : 0;
+
+    return {
+      region,
+      predicted: Math.round(average * 10) / 10,
+      confidence: coefficientOfVariation <= 0.25
+        ? 'high'
+        : coefficientOfVariation <= 0.75
+          ? 'moderate'
+          : 'low',
+      historical_counts: counts,
+      category_totals: categoryTotals,
+      limitation: 'Estimate uses a four-window historical average; sudden changes may not be captured.',
+    };
+  });
+}
 export function filterIncidents(incidents, filters = {}, now = Date.now()) {
   const {
     region, severity, status, category, department,
@@ -590,3 +652,4 @@ export function validateIncidentCsv(csv, existingReportIds = []) {
 
   return { validRows, errors };
 }
+
