@@ -122,7 +122,7 @@ def make_synthetic_note(kind: str = "valid") -> bytes:
         pattern = Image.fromarray(pixels[50:550, 50:1150], "L").convert("RGB")
         image.paste(pattern, (50, 50))
     if kind == "blurred":
-        image = image.filter(ImageFilter.GaussianBlur(radius=9))
+        image = image.filter(ImageFilter.GaussianBlur(radius=15))
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     return buffer.getvalue()
