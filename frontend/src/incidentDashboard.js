@@ -20,6 +20,39 @@ export const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 export const ACTIVE_STATUSES = ['new', 'triaged', 'in_progress', 'escalated'];
 export const STATUSES = [...ACTIVE_STATUSES, 'resolved'];
 
+export const INCIDENT_STATUS_TRANSITIONS = {
+  new: ['triaged', 'in_progress', 'escalated', 'resolved'],
+  triaged: ['in_progress', 'escalated', 'resolved'],
+  in_progress: ['triaged', 'escalated', 'resolved'],
+  escalated: ['in_progress', 'resolved'],
+  resolved: ['triaged', 'in_progress'],
+};
+
+export function validateIncidentStatusTransition(incident, changes = {}) {
+  if (!Object.hasOwn(changes, 'status')) return;
+
+  const current = incident.status;
+  const next = changes.status;
+
+  if (!STATUSES.includes(next)) {
+    throw new Error(`Invalid incident status: ${next}`);
+  }
+
+  if (next === current) return;
+
+  if (!INCIDENT_STATUS_TRANSITIONS[current]?.includes(next)) {
+    throw new Error(`Invalid status transition: ${current} -> ${next}`);
+  }
+
+  if (next === 'resolved' && !String(changes.resolution_notes || '').trim()) {
+    throw new Error('Resolution notes are required before resolving an incident.');
+  }
+
+  if (current === 'resolved' && !String(changes.reopen_reason || '').trim()) {
+    throw new Error('A reopening reason is required.');
+  }
+}
+
 export const REGIONS = ['North Zone', 'South Zone', 'East Zone', 'West Zone', 'Central Zone'];
 export const UNSPECIFIED_REGION = 'Unspecified';
 
@@ -78,6 +111,7 @@ export function createIncident({ category, description, region, report_id, linke
     updated_at: now,
     version: 1,
     notes: [],
+    status_history: [],
   };
 }
 
@@ -87,6 +121,8 @@ export function createIncident({ category, description, region, report_id, linke
  * Empty strings clear `assigned_to` / `linked_account`.
  */
 export function applyIncidentUpdate(incident, changes, now) {
+  validateIncidentStatusTransition(incident, changes);
+
   const updated = { ...incident };
 
   if (changes.severity && changes.severity !== incident.severity) {
@@ -99,9 +135,26 @@ export function applyIncidentUpdate(incident, changes, now) {
   if (changes.linked_account != null) {
     updated.linked_account = changes.linked_account.trim().toUpperCase() || null;
   }
-  if (changes.status) {
+  if (changes.status && changes.status !== incident.status) {
+    const previousStatus = incident.status;
     updated.status = changes.status;
-    updated.resolved_at = changes.status === 'resolved' ? incident.resolved_at || now : null;
+    updated.resolved_at = changes.status === 'resolved'
+      ? incident.resolved_at || now
+      : null;
+
+    updated.status_history = [
+      ...(incident.status_history || []),
+      {
+        from: previousStatus,
+        to: changes.status,
+        timestamp: now,
+        reason: changes.status === 'resolved'
+          ? String(changes.resolution_notes).trim()
+          : previousStatus === 'resolved'
+            ? String(changes.reopen_reason).trim()
+            : '',
+      },
+    ];
   }
   if (changes.notes) {
     const note = String(changes.notes).trim();

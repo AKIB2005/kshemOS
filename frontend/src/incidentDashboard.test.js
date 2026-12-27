@@ -234,10 +234,10 @@ test('applies officer updates: first response, raised severity, resolve and reop
   assert.equal(raised.previous_severity, 'medium');
   assert.deepEqual(escalationReasons(raised, NOW + MIN), ['Severity raised from medium to critical']);
 
-  const resolved = applyIncidentUpdate(raised, { status: 'resolved' }, NOW + 2 * MIN);
+  const resolved = applyIncidentUpdate(raised, { status: 'resolved', resolution_notes: 'Investigation completed.' }, NOW + 2 * MIN);
   assert.equal(resolved.resolved_at, NOW + 2 * MIN);
 
-  const reopened = applyIncidentUpdate(resolved, { status: 'in_progress' }, NOW + 3 * MIN);
+  const reopened = applyIncidentUpdate(resolved, { status: 'in_progress', reopen_reason: 'Issue persists.' }, NOW + 3 * MIN);
   assert.equal(reopened.resolved_at, null);
 
   const unassigned = applyIncidentUpdate(reopened, { assigned_to: '' }, NOW + 4 * MIN);
@@ -246,6 +246,48 @@ test('applies officer updates: first response, raised severity, resolve and reop
 
   const triaged = applyIncidentUpdate(opened, { status: 'triaged' }, NOW);
   assert.equal(triaged.first_response_at, NOW, 'leaving "new" counts as the first response');
+});
+
+test('rejects invalid incident status transitions and missing required reasons', () => {
+  const opened = incident({ status: 'new' });
+
+  assert.throws(
+    () => applyIncidentUpdate(opened, { status: 'unknown' }, NOW),
+    /Invalid incident status/
+  );
+
+  assert.throws(
+    () => applyIncidentUpdate(opened, { status: 'resolved' }, NOW),
+    /Resolution notes are required/
+  );
+
+  const resolved = incident({ status: 'resolved', resolved_at: NOW });
+
+  assert.throws(
+    () => applyIncidentUpdate(resolved, { status: 'in_progress' }, NOW + MIN),
+    /reopening reason is required/
+  );
+});
+
+test('records valid incident status transitions in history', () => {
+  const opened = incident({ status: 'new' });
+
+  const triaged = applyIncidentUpdate(opened, { status: 'triaged' }, NOW);
+  assert.deepEqual(triaged.status_history[0], {
+    from: 'new',
+    to: 'triaged',
+    timestamp: NOW,
+    reason: '',
+  });
+
+  const resolved = applyIncidentUpdate(
+    triaged,
+    { status: 'resolved', resolution_notes: 'Investigation completed.' },
+    NOW + MIN
+  );
+
+  assert.equal(resolved.status_history.length, 2);
+  assert.equal(resolved.status_history[1].reason, 'Investigation completed.');
 });
 
 function memoryStorage() {
