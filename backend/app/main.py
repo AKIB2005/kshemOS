@@ -1,8 +1,20 @@
+from fastapi import FastAPI
+from app.routers import maintenance
+import json
+import logging
+import os
+import threading
+import time
+from collections import defaultdict, deque
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
 ﻿from fastapi import FastAPI
 from app.routers import region_failover
 from app.routers import threat_intelligence
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.services.cfcfrms_gateway import cfcfrms_router, cfcfrms_outbox_api_router
 
 from app.routers import (
@@ -109,6 +121,7 @@ from app.routers import (
     money_flow,
     identity_verifier,
     sim_swap_warning,
+    preparedness,
 )
 
 
@@ -122,6 +135,73 @@ app = FastAPI(
     ),
     version="0.1.0",
 )
+
+
+# Configurable in-memory API rate limiting.
+_RATE_WINDOW = max(1, int(os.getenv("API_RATE_LIMIT_WINDOW", "60")))
+_DEFAULT_RATE_LIMIT = max(1, int(os.getenv("API_RATE_LIMIT_REQUESTS", "120")))
+_RATE_RULES = json.loads(os.getenv("API_RATE_LIMIT_RULES", "{}"))
+_TRUSTED_IPS = {
+    ip.strip()
+    for ip in os.getenv("API_RATE_LIMIT_TRUSTED_IPS", "").split(",")
+    if ip.strip()
+}
+_rate_requests = defaultdict(deque)
+_rate_violations = defaultdict(int)
+_rate_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def api_rate_limit_middleware(request: Request, call_next):
+    client_ip = request.client.host if request.client else "unknown"
+    path = request.url.path
+
+    if client_ip in _TRUSTED_IPS:
+        return await call_next(request)
+
+    matching_rules = [
+        (prefix, limit)
+        for prefix, limit in _RATE_RULES.items()
+        if path.startswith(prefix)
+    ]
+    limit = (
+        int(max(matching_rules, key=lambda rule: len(rule[0]))[1])
+        if matching_rules
+        else _DEFAULT_RATE_LIMIT
+    )
+    limit = max(1, limit)
+
+    now = time.monotonic()
+    key = (client_ip, path)
+
+    with _rate_lock:
+        requests = _rate_requests[key]
+
+        while requests and now - requests[0] >= _RATE_WINDOW:
+            requests.popleft()
+
+        if len(requests) >= limit:
+            retry_after = max(1, int(_RATE_WINDOW - (now - requests[0]) + 0.999))
+            _rate_violations[key] += 1
+
+            if _rate_violations[key] in (1, 5, 10) or _rate_violations[key] % 25 == 0:
+                logging.warning(
+                    "Repeated API rate-limit violations: client=%s path=%s count=%s",
+                    client_ip,
+                    path,
+                    _rate_violations[key],
+                )
+
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again later."},
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        requests.append(now)
+
+    return await call_next(request)
+
 
 # Permissive CORS for hackathon demo purposes â€” tighten before any real deployment.
 app.add_middleware(
@@ -238,6 +318,7 @@ app.include_router(impersonation.router)
 app.include_router(money_flow.router)
 app.include_router(identity_verifier.router)
 app.include_router(sim_swap_warning.router)
+app.include_router(preparedness.router)
 
 
 @app.get("/", tags=["Health"])
@@ -259,10 +340,57 @@ import uuid
 from fastapi import Request
 from app.routers.audit import router as audit_router
 from app.security import try_resolve_optional_principal
+from app.services.maintenance import maintenance_store
 from app.services import audit, audit_ledger_db
 
 
 logger = logging.getLogger(__name__)
+
+
+@app.middleware("http")
+async def maintenance_mode_middleware(request: Request, call_next):
+    """Block non-admin API writes while maintenance mode is enabled."""
+
+    path = request.url.path
+    method = request.method.upper()
+
+    if (
+        not path.startswith("/api/")
+        or method in {"GET", "HEAD", "OPTIONS"}
+    ):
+        return await call_next(request)
+
+    state = maintenance_store.get_state()
+    if not state["enabled"]:
+        return await call_next(request)
+
+    principal = try_resolve_optional_principal(
+        request.headers.get("authorization")
+    )
+
+    if principal is not None and principal.role == "admin":
+        return await call_next(request)
+
+    audit.record_event(
+        actor_id=principal.officer_id or principal.subject if principal else "anonymous",
+        actor_role=principal.role if principal else "unknown",
+        action="MAINTENANCE_WRITE_BLOCKED",
+        resource_type="system_maintenance",
+        resource_id=path,
+        outcome="denied",
+        metadata={"method": method, "announcement": state["announcement"]},
+        source="maintenance_middleware",
+    )
+
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "System is temporarily in maintenance mode. Write operations are unavailable.",
+            "maintenance": True,
+            "announcement": state["announcement"],
+        },
+        headers={"Retry-After": "300"},
+    )
 
 
 @app.middleware("http")
@@ -426,3 +554,5 @@ async def distributed_trace_middleware(request: Request, call_next):
         finally:
             _tracing.reset_current_trace(token)
 
+
+app.include_router(maintenance.router)
