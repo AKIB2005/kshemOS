@@ -121,6 +121,7 @@ from app.routers import (
     money_flow,
     identity_verifier,
     sim_swap_warning,
+    preparedness,
 )
 
 
@@ -317,6 +318,7 @@ app.include_router(impersonation.router)
 app.include_router(money_flow.router)
 app.include_router(identity_verifier.router)
 app.include_router(sim_swap_warning.router)
+app.include_router(preparedness.router)
 
 
 @app.get("/", tags=["Health"])
