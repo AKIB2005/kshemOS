@@ -1,4 +1,4 @@
-"""API router for DPDP Act 2023 automated retention TTL and cryptographic erasure."""
+﻿"""API router for DPDP Act 2023 automated retention TTL and cryptographic erasure."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -84,6 +84,23 @@ def place_named_legal_hold(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.get("/review")
+def review_retention_records(
+    principal: Principal = Depends(require_principal_roles(*_PRIVILEGED_ROLES)),
+) -> dict:
+    """Preview expired records and legal-hold exclusions without deleting data."""
+    preview = dpdp_retention_enforcer.sweep(
+        dry_run=True,
+        actor_id=_actor(principal),
+    )
+    return {
+        "review_required": preview["candidate_count"],
+        "expired_records": preview["candidates"],
+        "legal_hold_blocked_count": len(preview["skipped_legal_hold"]),
+        "legal_hold_blocked_records": preview["skipped_legal_hold"],
+        "dry_run": True,
+    }
+
 @router.post("/sweep")
 def run_retention_sweep(
     payload: SweepRequest,
@@ -114,3 +131,4 @@ def list_erasure_tombstones(
 ) -> dict:
     """Return zero-PII erasure tombstones for compliance audits."""
     return {"tombstones": dpdp_retention_enforcer.list_tombstones(limit=limit)}
+
