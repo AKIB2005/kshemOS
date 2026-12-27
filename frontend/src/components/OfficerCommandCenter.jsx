@@ -44,6 +44,7 @@ import {
   HEADER_TYPOGRAPHY,
 } from '../layoutStyles';
 import useIncidentFeed from './incidentDashboard/useIncidentFeed';
+import IncidentPriorityStats from './incidentDashboard/IncidentPriorityStats';
 /**
  * Standardized panel component conforming to layoutStyles.js tokens.
  * Fulfills Criterion 3: Standardise section headings, spacing, and panel styles.
@@ -997,6 +998,9 @@ export default function OfficerCommandCenter() {
         {/* =========================================================================
             SECTION IV: Module Views
             ========================================================================= */}
+        <IncidentPriorityStats incidents={incidents} />
+
+        {/* ========================================================================= */}
         {tab === 'incidents' ? (
   <IncidentDashboardView analystToken={analystToken} externalFeed={{ feed, error: feedError, now, refresh, source: feedSource }} />
 ) : tab === 'threat-mesh' ? (

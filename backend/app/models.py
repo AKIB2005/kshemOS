@@ -243,6 +243,33 @@ Severity = Literal["critical", "high", "medium", "low"]
 IncidentStatus = Literal["new", "triaged", "in_progress", "escalated", "resolved"]
 
 
+class IncidentHandoff(BaseModel):
+    previous_analyst: str = Field(..., min_length=1)
+    receiving_analyst: str = Field(..., min_length=1)
+    summary: str = Field(..., min_length=1)
+    pending_actions: List[str] = Field(default_factory=list)
+    investigation_notes: str = ""
+    status: Optional[IncidentStatus] = None
+    severity: Optional[Severity] = None
+    created_at: Optional[int] = None
+
+    @field_validator("previous_analyst", "receiving_analyst", "summary")
+    @classmethod
+    def validate_required_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be empty")
+        return value
+
+    @field_validator("pending_actions")
+    @classmethod
+    def validate_pending_actions(cls, value: List[str]) -> List[str]:
+        value = [item.strip() for item in value]
+        if any(not item for item in value):
+            raise ValueError("Pending actions cannot be empty")
+        return value
+
+
 class Incident(BaseModel):
     id: str
     report_id: Optional[str]
@@ -258,6 +285,12 @@ class Incident(BaseModel):
     opened_at: int = Field(..., description="Epoch milliseconds")
     first_response_at: Optional[int]
     resolved_at: Optional[int]
+ feat/723-configurable-incident-sla-policy
+    response_target_ms: Optional[int] = None
+    resolution_target_ms: Optional[int] = None
+    response_due_at: Optional[int] = None
+    resolution_due_at: Optional[int] = None
+
     updated_at: Optional[int] = Field(
         None, description="Epoch milliseconds of the last mutation"
     )
@@ -265,8 +298,14 @@ class Incident(BaseModel):
         1, description="Monotonic server version used for optimistic concurrency"
     )
     notes: List[str] = Field(default_factory=list)
+    handoffs: List[IncidentHandoff] = Field(default_factory=list)
     lifecycle_state: Literal["open", "under_investigation", "resolved", "archived"] = "open"
     lifecycle_history: List[Dict[str, Any]] = Field(default_factory=list)
+    alert_lifecycle_state: Literal[
+        "new", "acknowledged", "investigating",
+        "escalated", "resolved", "false_positive"
+    ] = "new"
+    alert_lifecycle_history: List[Dict[str, Any]] = Field(default_factory=list)
     voiceprint_match: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Acoustic syndicate voiceprint fingerprint match details and repeat caller cross-links",
@@ -275,6 +314,7 @@ class Incident(BaseModel):
         default=None,
         description="Automated risk assessment, contributing factors, and override history",
     )
+
 
 
 class IncidentCreateRequest(BaseModel):
@@ -294,7 +334,16 @@ class InvestigationLifecycleRequest(BaseModel):
     reason: Optional[str] = Field(None, max_length=1000)
 
 
+class AlertLifecycleRequest(BaseModel):
+    target_state: Literal[
+        "new", "acknowledged", "investigating",
+        "escalated", "resolved", "false_positive"
+    ]
+    notes: Optional[str] = Field(None, max_length=1000)
+
+
 class IncidentUpdateRequest(BaseModel):
+    handoff: Optional[IncidentHandoff] = None
     status: Optional[IncidentStatus] = None
     severity: Optional[Severity] = None
     assigned_to: Optional[str] = Field(None, description="Officer code; empty string unassigns")

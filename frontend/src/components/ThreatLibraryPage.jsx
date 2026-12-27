@@ -6,6 +6,12 @@ export default function ThreatLibraryPage({ setActiveView }) {
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedCategory]);
   useEffect(() => {
     let mounted = true;
     getRuleLibrarySamples(2200)
@@ -17,7 +23,8 @@ export default function ThreatLibraryPage({ setActiveView }) {
           setError('Unable to load threat library. Please try again.');
         }
       });
-    return () => {
+
+  return () => {
       mounted = false;
     };
   }, []);
@@ -38,6 +45,13 @@ export default function ThreatLibraryPage({ setActiveView }) {
 
     return matchesSearch && matchesCategory;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredCases.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedCases = filteredCases.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8 sm:space-y-10 w-full">
@@ -163,7 +177,7 @@ export default function ThreatLibraryPage({ setActiveView }) {
         </p>
         <div className="space-y-3">
                 {filteredCases.length > 0 ? (
-                  filteredCases.map((sample) => (
+                  paginatedCases.map((sample) => (
                   <div
                     key={`${sample.phrase}-${sample.authority}-${sample.target}`}
                     className="rounded-2xl border border-[var(--paper-line)] bg-[var(--paper)] p-4"
@@ -185,6 +199,32 @@ export default function ThreatLibraryPage({ setActiveView }) {
                 )}
               </div>
             </div>
+
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--paper-line)] bg-white px-4 py-3 text-xs">
+                <span className="font-mono text-[var(--ink-text)]/70">
+                  Page {safePage} of {totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage <= 1}
+                    className="rounded-lg border border-[var(--paper-line)] px-3 py-1.5 font-semibold text-[var(--ink)] disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage >= totalPages}
+                    className="rounded-lg border border-[var(--paper-line)] px-3 py-1.5 font-semibold text-[var(--ink)] disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-3xl border border-[var(--paper-line)] bg-[var(--paper)] p-6">
               <h2 className="text-[var(--mist)] uppercase tracking-[0.25em] text-xs font-mono font-semibold mb-3">Library note</h2>

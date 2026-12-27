@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState } from 'react';
 
 import {
@@ -13,7 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-import { getCaseSummary, lookupFraudRing } from '../../api';
+import { getCaseSummary, lookupFraudRing, getIncidentActivity } from '../../api';
 
 import {
   RESPONSE_TARGET_MINUTES,
@@ -434,19 +434,47 @@ function RiskAssessmentPanel({ incident }) {
             </ul>
           </div>
 
-          {assessment.history?.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-[var(--saffron)]">Scoring and override history ({assessment.history.length})</summary>
-              <ul className="mt-2 space-y-2">
-                {assessment.history.slice().reverse().map((entry, index) => (
-                  <li key={`${entry.timestamp}-${index}`} className="border-l border-[var(--navy-line)] pl-2">
-                    <p className="text-white">{entry.action_type}: {entry.previous_severity || 'new'} ? {entry.new_severity}</p>
-                    <p className="text-xs text-[var(--mist)]">{entry.reason}</p>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
+          <details className="text-sm">
+            <summary className="cursor-pointer text-[var(--saffron)]">
+              Escalation and override history ({assessment.history?.length || 0})
+            </summary>
+            {!assessment.history?.length ? (
+              <p className="mt-2 text-xs text-[var(--mist)]">
+                No escalation or override history is available.
+              </p>
+            ) : (
+              <ol className="mt-3 space-y-3">
+                {assessment.history.slice().reverse().map((entry, index) => {
+                  const timestamp = entry.timestamp
+                    ? new Date(entry.timestamp).toLocaleString()
+                    : 'Timestamp unavailable';
+                  const administrator =
+                    entry.actor || entry.actor_id || entry.admin_id ||
+                    entry.performed_by || entry.responsible_admin;
+
+                  return (
+                    <li
+                      key={`${entry.timestamp || 'history'}-${index}`}
+                      className="border-l-2 border-[var(--saffron)] pl-3"
+                    >
+                      <p className="font-semibold text-white">
+                        {entry.action_type || 'Severity update'}:
+                        {' '}{entry.previous_severity || 'new'}
+                        {' -> '}{entry.new_severity || 'unknown'}
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--mist)]">
+                        Reason: {entry.reason || 'Not provided'}
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--mist)]">
+                        {timestamp}
+                        {administrator ? ` | Administrator: ${administrator}` : ''}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </details>
 
           <form onSubmit={submitOverride} className="border-t border-[var(--navy-line)] pt-3 space-y-2">
             <p className="text-xs font-mono uppercase tracking-widest text-[var(--saffron)]">Supervisor severity override</p>
@@ -498,6 +526,30 @@ export default function IncidentDetail({
   const [error, setError] = useState(null);
   const [ring, setRing] = useState(null);
   const [ringStatus, setRingStatus] = useState('idle');
+  const [activity, setActivity] = useState([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setActivityLoading(true);
+
+    getIncidentActivity(incident.id)
+      .then((events) => {
+        if (!cancelled) {
+          setActivity(Array.isArray(events) ? events : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActivity([]);
+      })
+      .finally(() => {
+        if (!cancelled) setActivityLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [incident.id]);
 
   // Look up fraud ring information when an account is linked.
   useEffect(() => {
@@ -838,6 +890,58 @@ export default function IncidentDetail({
           </DetailRow>
         </section>
 
+
+        {/* Incident Activity Timeline */}
+        <section className="min-w-0 rounded-xl border border-[var(--navy-line)] bg-[var(--navy)]/50 p-3">
+          <h4 className="text-xs font-mono uppercase tracking-widest text-[var(--saffron)] mb-3">
+            Incident Activity Timeline
+          </h4>
+
+          {activityLoading ? (
+            <p className="text-xs text-[var(--mist)]">Loading activity...</p>
+          ) : activity.length === 0 ? (
+            <p className="text-xs text-[var(--mist)]">No activity recorded yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {[...activity].sort((a, b) =>
+                Number(a.created_at ?? a.payload?.timestamp_ms ?? a.body?.timestamp_ms ?? 0) -
+                Number(b.created_at ?? b.payload?.timestamp_ms ?? b.body?.timestamp_ms ?? 0)
+              ).map((event, index) => {
+                const payload = event.payload ?? event.body ?? {};
+                const changes = [];
+
+                if (event.event_type === 'incident.created') {
+                  changes.push('Incident created');
+                } else {
+                  if (payload.previous_status !== payload.status) {
+                    changes.push(`Status: ${payload.previous_status ?? 'New'} → ${payload.status}`);
+                  }
+                  if (payload.previous_severity !== payload.severity) {
+                    changes.push(`Severity: ${payload.previous_severity ?? 'New'} → ${payload.severity}`);
+                  }
+                  if (payload.previous_assigned_to !== payload.assigned_to) {
+                    changes.push(`Assignment: ${payload.previous_assigned_to ?? 'Unassigned'} → ${payload.assigned_to ?? 'Unassigned'}`);
+                  }
+                }
+
+                const timestamp = event.created_at ?? payload.timestamp_ms;
+
+                return (
+                  <div key={event.id ?? index} className="border-l-2 border-[var(--saffron)] pl-3">
+                    <p className="text-sm text-white font-semibold">
+                      {changes.length ? changes.join(' · ') : 'Incident activity'}
+                    </p>
+                    {timestamp && (
+                      <time dateTime={new Date(Number(timestamp) || timestamp).toISOString()} className="text-[10px] text-[var(--mist)]">
+                        {new Date(Number(timestamp) || timestamp).toLocaleString()}
+                      </time>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
         {/* Severity and Workload */}
         <section className="min-w-0 rounded-xl border border-[var(--navy-line)] bg-[var(--navy)]/50 p-3">
           <h4 className="text-xs font-mono uppercase tracking-widest text-[var(--saffron)] mb-2">
@@ -1004,3 +1108,4 @@ export default function IncidentDetail({
     </div>
   );
 }
+

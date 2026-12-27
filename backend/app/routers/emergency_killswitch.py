@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
 
 from app.models import (
     AadhaarBiometricLockGuide,
@@ -21,7 +22,13 @@ from app.models import (
     EmergencyMitigationReceipt,
     EmergencyMitigationReceiptRequest,
 )
+from app.security import Principal, require_principal_roles
 from app.services import emergency_killswitch as service
+from app.services.emergency_killswitch_guard import (
+    KillswitchConflictError,
+    SelfApprovalForbiddenError,
+    emergency_killswitch_guard,
+)
 
 router = APIRouter(prefix="/api/emergency-killswitch", tags=["Emergency Kill-Switch"])
 
@@ -66,7 +73,79 @@ def get_receipt(receipt_id: str):
 
 
 @router.post("/reset", response_model=dict)
-def reset_receipts():
+def reset_receipts(
+    principal: Principal = Depends(require_principal_roles("admin")),
+):
     """Reset the mitigation receipts store (for testing)."""
     service.reset_receipt_store()
     return {"status": "reset_successful"}
+
+
+class KillswitchActionRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=256)
+    expected_version: int | None = None
+
+
+@router.get("/guard/{switch_id}")
+def get_killswitch_guard_state(switch_id: str):
+    return emergency_killswitch_guard.get_state(switch_id)
+
+
+@router.post("/guard/{switch_id}/activate")
+def activate_killswitch_guard(
+    switch_id: str,
+    body: KillswitchActionRequest,
+    principal: Principal = Depends(require_principal_roles(
+        "officer", "supervisor", "commander", "command_officer", "admin"
+    )),
+):
+    try:
+        return emergency_killswitch_guard.activate(
+            switch_id=switch_id,
+            actor_id=principal.officer_id or principal.subject,
+            reason=body.reason,
+            expected_version=body.expected_version,
+        )
+    except KillswitchConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/guard/{switch_id}/request-release")
+def request_killswitch_release(
+    switch_id: str,
+    body: KillswitchActionRequest,
+    principal: Principal = Depends(require_principal_roles(
+        "officer", "supervisor", "commander", "command_officer", "admin"
+    )),
+):
+    try:
+        return emergency_killswitch_guard.request_release(
+            switch_id=switch_id,
+            actor_id=principal.officer_id or principal.subject,
+            reason=body.reason,
+        )
+    except KillswitchConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/guard/{switch_id}/approve-release")
+def approve_killswitch_release(
+    switch_id: str,
+    principal: Principal = Depends(require_principal_roles(
+        "officer", "supervisor", "commander", "command_officer", "admin"
+    )),
+):
+    try:
+        return emergency_killswitch_guard.approve_release(
+            switch_id=switch_id,
+            approver_id=principal.officer_id or principal.subject,
+        )
+    except SelfApprovalForbiddenError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except KillswitchConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/guard/{switch_id}/audit-verify")
+def verify_killswitch_audit_chain(switch_id: str):
+    return emergency_killswitch_guard.verify_audit_chain(switch_id)

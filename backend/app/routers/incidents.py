@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
+﻿from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.models import (
     Incident,
     IncidentCreateRequest,
     IncidentFeedResponse,
+    AlertLifecycleRequest,
     IncidentUpdateRequest,
     InvestigationLifecycleRequest,
     RegionStaffing,
@@ -11,7 +12,7 @@ from app.models import (
     SyncBatchRequest,
     SyncBatchResponse,
 )
-from app.services import incidents, audit
+from app.services import incidents, audit, incident_event_bridge
 from app.security import (
     Principal,
     get_current_principal,
@@ -98,7 +99,16 @@ def _visible_regions(principal: Principal, regions: list[str]) -> list[str]:
 
 
 @router.get("", response_model=IncidentFeedResponse)
-def feed(principal: Principal = Depends(get_current_principal)):
+def feed(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    sort_by: str = Query("created_at"),
+    sort_order: str = Query("desc", pattern="^(asc|desc)$"),
+    status: str | None = Query(None),
+    severity: str | None = Query(None),
+    category: str | None = Query(None),
+    principal: Principal = Depends(get_current_principal),
+):
     _require_action(principal, "read")
     result = incidents.get_feed()
 
@@ -110,8 +120,53 @@ def feed(principal: Principal = Depends(get_current_principal)):
             continue
         visible_incidents.append(redact_incident(incident, principal))
 
+    allowed_sort_fields = {
+        "created_at", "updated_at", "severity", "status", "category", "id"
+    }
+    if sort_by not in allowed_sort_fields:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported sort_by field. Choose from: {', '.join(sorted(allowed_sort_fields))}",
+        )
+
+    if status:
+        visible_incidents = [
+            item for item in visible_incidents
+            if item.get("status") == status
+        ]
+    if severity:
+        visible_incidents = [
+            item for item in visible_incidents
+            if item.get("severity") == severity
+        ]
+    if category:
+        visible_incidents = [
+            item for item in visible_incidents
+            if item.get("category") == category
+        ]
+
+    visible_incidents.sort(
+        key=lambda item: (
+            item.get(sort_by) is None,
+            str(item.get(sort_by, "")).lower(),
+            str(item.get("id", "")),
+        ),
+        reverse=(sort_order == "desc"),
+    )
+
+    total = len(visible_incidents)
+    total_pages = (total + page_size - 1) // page_size
+    start = (page - 1) * page_size
+    visible_incidents = visible_incidents[start:start + page_size]
+
     visible_regions = set(_visible_regions(principal, result.get("regions", [])))
     result["incidents"] = visible_incidents
+    result["pagination"] = {
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": total_pages,
+    }
     result["regions"] = [
         region for region in result.get("regions", [])
         if region in visible_regions
@@ -203,6 +258,53 @@ def update_investigation_lifecycle(
     return redact_incident(updated, principal)
 
 
+
+@router.post("/{incident_id}/alert-lifecycle", response_model=Incident)
+def update_alert_lifecycle(
+    incident_id: str,
+    payload: AlertLifecycleRequest,
+    principal: Principal = Depends(get_current_principal),
+):
+    _require_action(principal, "update")
+    current = _incident_for_principal(incident_id, principal)
+
+    try:
+        updated = incidents.transition_alert_lifecycle(
+            incident_id,
+            payload.target_state,
+            actor_id=principal.officer_id or principal.subject,
+            actor_role=principal.role,
+            notes=payload.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    audit.record_event(
+        actor_id=principal.officer_id or principal.subject,
+        actor_role=principal.role,
+        action="ALERT_LIFECYCLE_CHANGED",
+        resource_type="incident",
+        resource_id=incident_id,
+        metadata={
+            "previous_state": current.get("alert_lifecycle_state", "new"),
+            "new_state": payload.target_state,
+            "notes": payload.notes,
+        },
+    )
+    return redact_incident(updated, principal)
+
+
+@router.get("/{incident_id}/activity")
+def incident_activity(
+    incident_id: str,
+    principal: Principal = Depends(get_current_principal),
+):
+    _require_action(principal, "read")
+    _incident_for_principal(incident_id, principal)
+    return incident_event_bridge.list_outbox_events(incident_id)
 @router.patch("/{incident_id}", response_model=Incident)
 def update(
     incident_id: str,
@@ -343,3 +445,117 @@ def update_staffing(
     if not incidents.set_staffing(region, payload.officers_on_duty):
         raise HTTPException(status_code=404, detail="Unknown region")
     return {"region": region, "officers_on_duty": payload.officers_on_duty}
+
+from datetime import datetime, timezone
+from fastapi import Query
+from app.services import evidence as evidence_service
+from app.services import regional_threat_mesh
+@router.get("/search")
+def unified_search(
+    q: str = Query(..., min_length=1, max_length=200),
+    record_type: str = Query("all", pattern="^(all|incidents|evidence|threats)$"),
+    start_date: str | None = None,
+    end_date: str | None = None,
+    principal: Principal = Depends(get_current_principal),
+):
+    """Search authorized incidents, evidence metadata and published threat intelligence."""
+    _require_action(principal, "read")
+
+    term = q.strip().lower()
+    if not term:
+        raise HTTPException(status_code=422, detail="Search query cannot be empty")
+
+    def matches(item):
+        if hasattr(item, "model_dump"):
+            item = item.model_dump()
+        return term in str(item).lower()
+
+    def in_date_range(item, *date_fields):
+        value = next((item.get(field) for field in date_fields if item.get(field)), None)
+        if value is None:
+            return not start_date and not end_date
+        try:
+            if isinstance(value, (int, float)):
+                date_value = datetime.fromtimestamp(
+                    value / 1000 if value > 10_000_000_000 else value,
+                    tz=timezone.utc,
+                ).date()
+            else:
+                date_value = datetime.fromisoformat(
+                    str(value).replace("Z", "+00:00")
+                ).date()
+            if start_date and date_value < datetime.fromisoformat(start_date).date():
+                return False
+            if end_date and date_value > datetime.fromisoformat(end_date).date():
+                return False
+            return True
+        except (ValueError, TypeError, OverflowError):
+            return False
+
+    results = {"incidents": [], "evidence": [], "threats": []}
+
+    if record_type in ("all", "incidents"):
+        for item in incidents.get_feed().get("incidents", []):
+            try:
+                require_incident_scope(principal, item)
+            except HTTPException:
+                continue
+            if matches(item) and in_date_range(item, "opened_at", "updated_at"):
+                results["incidents"].append({
+                    "id": item.get("id"),
+                    "type": "incident",
+                    "title": item.get("title"),
+                    "description": item.get("description"),
+                    "url": f"/incidents/{item.get('id')}",
+                    "record": redact_incident(item, principal),
+                })
+
+    if record_type in ("all", "evidence"):
+        for item in evidence_service.list_evidence():
+            try:
+                incident_id = item.get("incident_id")
+                incident = incidents.get_incident(incident_id) if incident_id else None
+                if not incident:
+                    continue
+                require_region_access(incident.get("region", ""), principal)
+                require_incident_scope(principal, incident)
+            except HTTPException:
+                continue
+
+            if matches(item) and in_date_range(item, "ingested_at", "created_at"):
+                results["evidence"].append({
+                    "id": item.get("id"),
+                    "type": "evidence",
+                    "title": item.get("filename") or item.get("name") or item.get("id"),
+                    "url": f"/evidence/{item.get('id')}",
+                    "record": item,
+                })
+
+    if record_type in ("all", "threats"):
+        # Draft advisories are restricted to administrators and commanders.
+        if principal.role in ("admin", "commander"):
+            for item in regional_threat_mesh.list_micro_advisories(
+                status="PUBLISHED_ACTIVE"
+            ):
+                data = item.model_dump()
+                if matches(data) and in_date_range(data, "drafted_at", "published_at"):
+                    results["threats"].append({
+                        "id": data.get("id"),
+                        "type": "threat",
+                        "title": data.get("title") or data.get("scam_type") or data.get("id"),
+                        "url": f"/threat-mesh/advisories/{data.get('id')}",
+                        "record": data,
+                    })
+
+    return {
+        "query": q,
+        "record_type": record_type,
+        "total": sum(len(items) for items in results.values()),
+        "results": results,
+        "message": (
+            "No matching records found. Try different keywords or adjust your filters."
+            if not any(results.values()) else None
+        ),
+    }
+
+
