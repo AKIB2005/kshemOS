@@ -44,6 +44,7 @@ import {
   HEADER_TYPOGRAPHY,
 } from '../layoutStyles';
 import useIncidentFeed from './incidentDashboard/useIncidentFeed';
+import IncidentPriorityStats from './incidentDashboard/IncidentPriorityStats';
 /**
  * Standardized panel component conforming to layoutStyles.js tokens.
  * Fulfills Criterion 3: Standardise section headings, spacing, and panel styles.
@@ -328,7 +329,7 @@ function GraphPanel({ analystToken, setAnalystToken }) {
             />
             <Stat
               label="Ring ID"
-              value={ring.ring_id || '—'}
+              value={ring.ring_id || 'â€”'}
             />
             <Stat
               label="Flagged"
@@ -415,7 +416,7 @@ function GraphPanel({ analystToken, setAnalystToken }) {
             disabled={!selectedEdgeId || !analystToken.trim() || reviewLoading}
             className="text-xs rounded-lg px-3 py-2 border border-[var(--navy-line)] text-white hover:border-[var(--saffron)] disabled:opacity-40 transition-colors"
           >
-            {reviewLoading ? 'Loading…' : 'Load review history'}
+            {reviewLoading ? 'Loadingâ€¦' : 'Load review history'}
           </button>
         </div>
 
@@ -524,7 +525,7 @@ function GraphPanel({ analystToken, setAnalystToken }) {
                         </span>
                       </div>
                       <p className="text-xs text-[var(--mist)]">
-                        Analyst: {event.analyst_id} · {new Date(event.created_at).toLocaleString()}
+                        Analyst: {event.analyst_id} Â· {new Date(event.created_at).toLocaleString()}
                       </p>
                       <p className="text-sm text-white break-words">
                         {event.reason}
@@ -616,7 +617,7 @@ function CaseSummaryPanel() {
       badge="Citizen Report Ingestion"
     >
       <p className="text-sm text-[var(--mist)] mb-3">
-        Look up a report submitted via the Citizen Portal (e.g. <code className="font-mono text-white">RPT-0001</code>) —
+        Look up a report submitted via the Citizen Portal (e.g. <code className="font-mono text-white">RPT-0001</code>) â€”
         the copilot pulls in linked fraud-graph data automatically.
       </p>
 
@@ -700,7 +701,7 @@ export default function OfficerCommandCenter() {
   const [live1930Count, setLive1930Count] = useState(0);
 
   // Live telemetry for high-priority operational ticker
-  const { feed, now } = useIncidentFeed();
+  const { feed, error: feedError, now, refresh, source: feedSource } = useIncidentFeed();
   const incidents = useMemo(() => feed?.incidents ?? [], [feed]);
   const staffing = useMemo(() => feed?.staffing ?? [], [feed]);
   const snapshot = useMemo(
@@ -755,10 +756,17 @@ export default function OfficerCommandCenter() {
               One console, every signal.
             </h1>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                HQ Synced Feed
-              </span>
+              {feedSource === 'backend' && !feedError ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  HQ Synced Feed
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                  Field Mode Â· Local Cache Active
+                </span>
+              )}
             </div>
           </div>
           <p className={HEADER_TYPOGRAPHY.descriptionOfficer + ' mt-1'}>
@@ -836,7 +844,7 @@ export default function OfficerCommandCenter() {
               <div className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--ink)] border border-[var(--navy-line)] text-xs text-[var(--mist)]">
                 <Users size={15} className="text-[var(--saffron)] shrink-0" aria-hidden="true" />
                 <div>
-                  <span className="text-white font-semibold">{headline.officers_on_duty}</span> Officers on Duty ·{' '}
+                  <span className="text-white font-semibold">{headline.officers_on_duty}</span> Officers on Duty Â·{' '}
                   <span className="text-white font-semibold">{headline.active}</span> Open Intake Cases
                 </div>
               </div>
@@ -990,8 +998,11 @@ export default function OfficerCommandCenter() {
         {/* =========================================================================
             SECTION IV: Module Views
             ========================================================================= */}
+        <IncidentPriorityStats incidents={incidents} />
+
+        {/* ========================================================================= */}
         {tab === 'incidents' ? (
-  <IncidentDashboardView analystToken={analystToken} />
+  <IncidentDashboardView analystToken={analystToken} externalFeed={{ feed, error: feedError, now, refresh, source: feedSource }} />
 ) : tab === 'threat-mesh' ? (
   <RegionalThreatMeshView />
 ) : tab === 'takedown' ? (

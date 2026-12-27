@@ -1,9 +1,23 @@
 from fastapi import FastAPI
+from app.routers import maintenance
+import json
+import logging
+import os
+import threading
+import time
+from collections import defaultdict, deque
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from app.routers import region_failover
+from app.routers import threat_intelligence
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.services.cfcfrms_gateway import cfcfrms_router, cfcfrms_outbox_api_router
-from app.routers.money_trail import router as money_trail_router
 
 from app.routers import (
+    security_config_drift,
     scam,
     currency,
     graph,
@@ -11,6 +25,7 @@ from app.routers import (
     officer,
     llm,
     incidents,
+    incident_playbooks,
     money_trail,
     advisory,
     jurisdiction,
@@ -30,6 +45,7 @@ from app.routers import (
     cli_spoof,
     syndicate_triage,
     mule_freeze,
+    provenance,
     regional_threat_mesh,
     takedown,
     field_seizure,
@@ -65,10 +81,11 @@ from app.routers import (
     auth_security,
     chunked_evidence,
     webhook_security,
+    export_redaction,
     rule_versioning,
+    custom_detection_rules,
     dpdp_retention,
     ws_pubsub,
-    money_trail,
     honeypot,
     velocity_smurf,
     merkle_affidavit,
@@ -87,12 +104,30 @@ from app.routers import (
     upi_inspector,
     vernacular_alerts,
     threat_pipeline,
+    security_event_correlation,
+    detection_performance,
+    credential_broker,
+    policy_admin,
+    url_check,
+    distributed_tracing,
+    tenant_workload,
+    recovery,
+    wallet_inspector,
+    job_verify,
+    cyberbullying,
+    email_forensics,
+    impersonation,
+    money_flow,
+    identity_verifier,
+    sim_swap_warning,
+    preparedness,
 )
+
 
 app = FastAPI(
     title="KshemOS API",
     description=(
-        "AI operating system for digital public safety — digital-arrest scam "
+        "AI operating system for digital public safety â€” digital-arrest scam "
         "detection, counterfeit currency scanning, fraud-graph intelligence, "
         "citizen assistant, and officer copilot, wired together as a set of "
         "collaborating agents."
@@ -100,7 +135,74 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Permissive CORS for hackathon demo purposes — tighten before any real deployment.
+
+# Configurable in-memory API rate limiting.
+_RATE_WINDOW = max(1, int(os.getenv("API_RATE_LIMIT_WINDOW", "60")))
+_DEFAULT_RATE_LIMIT = max(1, int(os.getenv("API_RATE_LIMIT_REQUESTS", "120")))
+_RATE_RULES = json.loads(os.getenv("API_RATE_LIMIT_RULES", "{}"))
+_TRUSTED_IPS = {
+    ip.strip()
+    for ip in os.getenv("API_RATE_LIMIT_TRUSTED_IPS", "").split(",")
+    if ip.strip()
+}
+_rate_requests = defaultdict(deque)
+_rate_violations = defaultdict(int)
+_rate_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def api_rate_limit_middleware(request: Request, call_next):
+    client_ip = request.client.host if request.client else "unknown"
+    path = request.url.path
+
+    if client_ip in _TRUSTED_IPS:
+        return await call_next(request)
+
+    matching_rules = [
+        (prefix, limit)
+        for prefix, limit in _RATE_RULES.items()
+        if path.startswith(prefix)
+    ]
+    limit = (
+        int(max(matching_rules, key=lambda rule: len(rule[0]))[1])
+        if matching_rules
+        else _DEFAULT_RATE_LIMIT
+    )
+    limit = max(1, limit)
+
+    now = time.monotonic()
+    key = (client_ip, path)
+
+    with _rate_lock:
+        requests = _rate_requests[key]
+
+        while requests and now - requests[0] >= _RATE_WINDOW:
+            requests.popleft()
+
+        if len(requests) >= limit:
+            retry_after = max(1, int(_RATE_WINDOW - (now - requests[0]) + 0.999))
+            _rate_violations[key] += 1
+
+            if _rate_violations[key] in (1, 5, 10) or _rate_violations[key] % 25 == 0:
+                logging.warning(
+                    "Repeated API rate-limit violations: client=%s path=%s count=%s",
+                    client_ip,
+                    path,
+                    _rate_violations[key],
+                )
+
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again later."},
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        requests.append(now)
+
+    return await call_next(request)
+
+
+# Permissive CORS for hackathon demo purposes â€” tighten before any real deployment.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -111,8 +213,8 @@ app.add_middleware(
 
 # Register National Cyber Crime Reporting Portal (1930) Bi-directional Gateway
 app.include_router(cfcfrms_router)
+app.include_router(credential_broker.router)
 app.include_router(cfcfrms_outbox_api_router)
-app.include_router(money_trail_router)
 
 app.include_router(scam.router)
 app.include_router(currency.router)
@@ -122,6 +224,7 @@ app.include_router(officer.router)
 app.include_router(response_teams.router)
 app.include_router(llm.router)
 app.include_router(incidents.router)
+app.include_router(incident_playbooks.router)
 app.include_router(money_trail.router)
 app.include_router(money_trail.money_router)
 app.include_router(advisory.router)
@@ -142,6 +245,7 @@ app.include_router(cli_spoof.router)
 app.include_router(syndicate_triage.router)
 app.include_router(syndicate_triage.webhook_router)
 app.include_router(mule_freeze.router)
+app.include_router(provenance.router)
 app.include_router(regional_threat_mesh.router)
 app.include_router(takedown.router)
 app.include_router(field_seizure.router)
@@ -178,9 +282,9 @@ app.include_router(domain_intel.router)
 app.include_router(chunked_evidence.router)
 app.include_router(webhook_security.router)
 app.include_router(rule_versioning.router)
+app.include_router(custom_detection_rules.router)
 app.include_router(dpdp_retention.router)
 app.include_router(ws_pubsub.router)
-app.include_router(money_trail.money_trail_router)
 app.include_router(honeypot.router)
 app.include_router(velocity_smurf.router)
 app.include_router(merkle_affidavit.router)
@@ -199,6 +303,21 @@ app.include_router(telecom_verify.router)
 app.include_router(upi_inspector.router)
 app.include_router(vernacular_alerts.router)
 app.include_router(threat_pipeline.router)
+app.include_router(security_event_correlation.router)
+app.include_router(detection_performance.router)
+app.include_router(url_check.router)
+app.include_router(distributed_tracing.router)
+app.include_router(tenant_workload.router)
+app.include_router(recovery.router)
+app.include_router(wallet_inspector.router)
+app.include_router(job_verify.router)
+app.include_router(cyberbullying.router)
+app.include_router(email_forensics.router)
+app.include_router(impersonation.router)
+app.include_router(money_flow.router)
+app.include_router(identity_verifier.router)
+app.include_router(sim_swap_warning.router)
+app.include_router(preparedness.router)
 
 
 @app.get("/", tags=["Health"])
@@ -220,10 +339,57 @@ import uuid
 from fastapi import Request
 from app.routers.audit import router as audit_router
 from app.security import try_resolve_optional_principal
+from app.services.maintenance import maintenance_store
 from app.services import audit, audit_ledger_db
 
 
 logger = logging.getLogger(__name__)
+
+
+@app.middleware("http")
+async def maintenance_mode_middleware(request: Request, call_next):
+    """Block non-admin API writes while maintenance mode is enabled."""
+
+    path = request.url.path
+    method = request.method.upper()
+
+    if (
+        not path.startswith("/api/")
+        or method in {"GET", "HEAD", "OPTIONS"}
+    ):
+        return await call_next(request)
+
+    state = maintenance_store.get_state()
+    if not state["enabled"]:
+        return await call_next(request)
+
+    principal = try_resolve_optional_principal(
+        request.headers.get("authorization")
+    )
+
+    if principal is not None and principal.role == "admin":
+        return await call_next(request)
+
+    audit.record_event(
+        actor_id=principal.officer_id or principal.subject if principal else "anonymous",
+        actor_role=principal.role if principal else "unknown",
+        action="MAINTENANCE_WRITE_BLOCKED",
+        resource_type="system_maintenance",
+        resource_id=path,
+        outcome="denied",
+        metadata={"method": method, "announcement": state["announcement"]},
+        source="maintenance_middleware",
+    )
+
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "System is temporarily in maintenance mode. Write operations are unavailable.",
+            "maintenance": True,
+            "announcement": state["announcement"],
+        },
+        headers={"Retry-After": "300"},
+    )
 
 
 @app.middleware("http")
@@ -321,3 +487,71 @@ app.include_router(audit_router)
 # Case audit-chain routes (/{incident_id}). Included AFTER audit_router so its
 # exact GET /events and GET /integrity routes win over the {incident_id} param.
 app.include_router(audit_export.router)
+
+app.include_router(threat_intelligence.router)
+
+# Fine-grained authorized evidence export endpoints.
+app.include_router(export_redaction.router)
+
+app.include_router(policy_admin.router)
+
+# Multi-region ownership and failover API.
+app.include_router(region_failover.router)
+app.include_router(incident_playbooks.management_router)
+app.include_router(security_config_drift.router)
+
+# Distributed trace correlation middleware.
+import time as _trace_time
+from app.services import distributed_tracing as _tracing
+
+
+@app.middleware("http")
+async def distributed_trace_middleware(request: Request, call_next):
+    incoming = request.headers.get("traceparent")
+    trace = _tracing.start_trace(incoming)
+    token = _tracing.set_current_trace(trace)
+    started = _trace_time.perf_counter()
+    response = None
+    outcome = "ok"
+
+    try:
+        response = await call_next(request)
+        if response.status_code >= 500:
+            outcome = "error"
+        return response
+    except Exception:
+        outcome = "error"
+        raise
+    finally:
+        duration = (_trace_time.perf_counter() - started) * 1000
+        try:
+            principal = try_resolve_optional_principal(
+                request.headers.get("authorization")
+            )
+            tenant_id = principal.tenant_id if principal else None
+            _tracing.record_span(
+                trace,
+                service="api",
+                operation=request.method,
+                status=outcome,
+                duration_ms=duration,
+                tenant_id=tenant_id,
+                attributes={
+                    "route": getattr(request.scope.get("route"), "path", "/unmatched"),
+                    "method": request.method,
+                    "http_status": response.status_code if response else 500,
+                },
+            )
+            if response is not None:
+                response.headers["X-Trace-ID"] = trace["trace_id"]
+                response.headers["traceparent"] = (
+                    f"00-{trace['trace_id']}-{trace['span_id']}-"
+                    f"{'01' if trace['sampled'] else '00'}"
+                )
+        except Exception:
+            logger.exception("Trace recording failed")
+        finally:
+            _tracing.reset_current_trace(token)
+
+
+app.include_router(maintenance.router)

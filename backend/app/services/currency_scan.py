@@ -109,18 +109,24 @@ def analyze_currency_image(image_bytes: bytes) -> dict:
     strip = max(2, min(width, height) // 30)
     # Compare the boundary's edge activity against printed details across
     # the image. A busy boundary suggests the note may leave the frame.
-    boundary_edges = np.concatenate((
-        np.abs(np.diff(gray[:strip, :].astype(np.float32), axis=1)).ravel(),
-        np.abs(np.diff(gray[-strip:, :].astype(np.float32), axis=1)).ravel(),
-        np.abs(np.diff(gray[:, :strip].astype(np.float32), axis=0)).ravel(),
-        np.abs(np.diff(gray[:, -strip:].astype(np.float32), axis=0)).ravel(),
-    ))
-    total_edges = np.concatenate((
-        np.abs(np.diff(gray.astype(np.float32), axis=1)).ravel(),
-        np.abs(np.diff(gray.astype(np.float32), axis=0)).ravel(),
-    ))
-    border_ratio = float(boundary_edges.mean()) / max(float(total_edges.mean()), 1.0)
-    framing_ok = border_ratio < MAX_BORDER_RATIO
+    # A single-pixel dimension has no usable 2D framing information. Keep the
+    # signal finite so even tiny, readable uploads can be serialized as JSON.
+    if min(width, height) < 2:
+        border_ratio = 0.0
+        framing_ok = False
+    else:
+        boundary_edges = np.concatenate((
+            np.abs(np.diff(gray[:strip, :].astype(np.float32), axis=1)).ravel(),
+            np.abs(np.diff(gray[-strip:, :].astype(np.float32), axis=1)).ravel(),
+            np.abs(np.diff(gray[:, :strip].astype(np.float32), axis=0)).ravel(),
+            np.abs(np.diff(gray[:, -strip:].astype(np.float32), axis=0)).ravel(),
+        ))
+        total_edges = np.concatenate((
+            np.abs(np.diff(gray.astype(np.float32), axis=1)).ravel(),
+            np.abs(np.diff(gray.astype(np.float32), axis=0)).ravel(),
+        ))
+        border_ratio = float(boundary_edges.mean()) / max(float(total_edges.mean()), 1.0)
+        framing_ok = border_ratio < MAX_BORDER_RATIO
 
     reasons = []
     if not lighting_ok:

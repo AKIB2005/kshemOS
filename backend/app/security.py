@@ -153,6 +153,8 @@ class Principal:
     regions: tuple[str, ...] = ()
     jti: str | None = None
     auth_method: str = "token"
+    tenant_id: str | None = None
+    service_id: str | None = None
 
 
 def _looks_like_jwt(token: str) -> bool:
@@ -191,6 +193,11 @@ def _jwt_principal(token: str) -> Principal:
             headers={"Retry-After": str(retry_after), "X-RateLimit-Remaining": "0"},
         )
 
+    tenant_id = claims.get("tenant_id")
+    service_id = claims.get("service_id")
+    if (tenant_id is not None and (not isinstance(tenant_id, str) or not tenant_id.strip())) or (service_id is not None and (not isinstance(service_id, str) or not service_id.strip())):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid tenant or service identity claims", headers={"WWW-Authenticate": "Bearer"})
+
     jurisdictions = claims.get("jurisdictions") or []
     case_ids = claims.get("case_ids") or []
     if (
@@ -213,6 +220,8 @@ def _jwt_principal(token: str) -> Principal:
         officer_id=sub.strip() if role != "citizen" else None,
         jti=str(claims.get("jti")) if claims.get("jti") else None,
         auth_method="jwt",
+        tenant_id=claims.get("tenant_id") if isinstance(claims.get("tenant_id"), str) else None,
+        service_id=claims.get("service_id") if isinstance(claims.get("service_id"), str) else None,
     )
 
 
@@ -323,6 +332,11 @@ def _access_principal(
             detail="Configured access identity is invalid",
         )
 
+    tenant_id = matched.get("tenant_id")
+    service_id = matched.get("service_id")
+    if (tenant_id is not None and (not isinstance(tenant_id, str) or not tenant_id.strip())) or (service_id is not None and (not isinstance(service_id, str) or not service_id.strip())):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Configured tenant or service identity is invalid")
+
     jurisdictions = matched.get("jurisdictions", [])
     case_ids = matched.get("case_ids", [])
     if (
@@ -341,18 +355,22 @@ def _access_principal(
         role=role,
         jurisdictions=frozenset(jurisdictions),
         case_ids=frozenset(case_ids),
+        tenant_id=matched.get("tenant_id") if isinstance(matched.get("tenant_id"), str) else None,
+        service_id=matched.get("service_id") if isinstance(matched.get("service_id"), str) else None,
     )
 
 
 def resolve_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> Principal:
-    """Resolve a signed JWT or upstream access token to its identity and scopes."""
+    """Resolve any accepted credential type (JWT, access token, officer token).
 
-    if credentials is not None and _looks_like_jwt(credentials.credentials):
-        return _jwt_principal(credentials.credentials)
+    Parity with get_current_principal: previously this resolver skipped the
+    KSHEMOS_API_TOKENS fallback, so the officer token scored 200 on
+    get_current_principal routes but 503/401 on require_permission routes.
+    """
 
-    return _access_principal(credentials)
+    return get_current_principal(credentials)
 
 
 def get_current_principal(

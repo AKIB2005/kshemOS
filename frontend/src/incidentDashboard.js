@@ -122,29 +122,39 @@ export function applyIncidentUpdate(incident, changes, now) {
 /**
  * Detect conflicting field values between local field unit changes and remote server state.
  */
-export function detectFieldConflicts(localChanges = {}, serverIncident = {}, baseSnapshot = {}) {
+export function planIncidentMerge(localChanges = {}, server = {}, base = null) {
+  const patch = {};
   const conflicts = {};
-  const relevantFields = ['status', 'severity', 'assigned_to', 'linked_account'];
-
-  for (const field of relevantFields) {
-    if (field in localChanges) {
-      const localVal = localChanges[field] ?? null;
-      const serverVal = serverIncident[field] ?? null;
-      const baseVal = baseSnapshot[field] ?? null;
-
-      // If local changed it, and server also changed it from base, or server differs from local
-      if (serverVal !== localVal && serverVal !== baseVal) {
-        conflicts[field] = {
-          field,
-          localValue: localVal,
-          serverValue: serverVal,
-          baseValue: baseVal,
-        };
-      }
+  for (const field of ['status', 'severity', 'assigned_to', 'linked_account']) {
+    if (localChanges[field] == null) continue;
+    const normalize = value => value === '' ? null : value;
+    const localValue = normalize(localChanges[field]);
+    const serverValue = normalize(server[field]);
+    const baseValue = normalize(base?.[field]);
+    if (localValue === serverValue || localValue === baseValue) continue;
+    // Masked identifiers can share a suffix even when the account changed.
+    const masked = field === 'linked_account' && String(serverValue).startsWith('*');
+    if (!masked && baseValue !== undefined && serverValue === baseValue) {
+      patch[field] = localChanges[field];
+    } else {
+      conflicts[field] = { field, localValue, serverValue, baseValue };
     }
   }
 
-  return conflicts;
+  // Notes are append operations. Only deduplicate against entries added since the snapshot.
+  const note = localChanges.notes?.trim();
+  if (note) {
+    const before = base?.notes;
+    const after = server.notes;
+    const hasPrefix = Array.isArray(before) && Array.isArray(after) &&
+      before.every((entry, index) => entry === after[index]);
+    if (!hasPrefix || !after.slice(before.length).includes(note)) patch.notes = note;
+  }
+  return { patch, conflicts };
+}
+
+export function detectFieldConflicts(...args) {
+  return planIncidentMerge(...args).conflicts;
 }
 
 export function isActive(incident) {
@@ -283,15 +293,14 @@ export function computeDemandTrend(incidents, regions, now, windowHours = 6) {
 
 export function filterIncidents(incidents, filters = {}, now = Date.now()) {
   const {
-    region,
-    severity,
-    status,
-    category,
-    escalatingOnly,
-    unassignedOnly,
-    query,
-    sortBy = 'priority',
+    region, severity, status, category, department,
+    dateFrom, dateTo, escalatingOnly, unassignedOnly,
+    query, sortBy = 'priority',
   } = filters;
+
+  const normalizedQuery = String(query || '').trim().toLowerCase();
+  const startDate = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
+  const endDate = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
 
   const filtered = incidents
     .filter((i) => isActive(i))
@@ -299,28 +308,25 @@ export function filterIncidents(incidents, filters = {}, now = Date.now()) {
     .filter((i) => !severity || i.severity === severity)
     .filter((i) => !status || i.status === status)
     .filter((i) => !category || i.category === category)
+    .filter((i) => !department || [
+      i.department, i.assigned_department, i.department_name,
+    ].some((value) => String(value || '').toLowerCase() === department.toLowerCase()))
+    .filter((i) => !dateFrom || (Number.isFinite(startDate) && Number(i.opened_at) >= startDate))
+    .filter((i) => !dateTo || (Number.isFinite(endDate) && Number(i.opened_at) <= endDate))
     .filter((i) => !unassignedOnly || !i.assigned_to)
     .filter((i) => !escalatingOnly || escalationReasons(i, now).length > 0)
     .filter((i) => {
-      if (!query || !query.trim()) return true;
-      const q = query.trim().toLowerCase();
-      return (
-        i.title?.toLowerCase().includes(q) ||
-        i.id?.toLowerCase().includes(q) ||
-        String(i.report_id || '').toLowerCase().includes(q) ||
-        i.description?.toLowerCase().includes(q) ||
-        i.region?.toLowerCase().includes(q) ||
-        i.severity?.toLowerCase().includes(q) ||
-        i.status?.toLowerCase().includes(q) ||
-        i.category?.toLowerCase().includes(q) ||
-        i.assigned_to?.toLowerCase().includes(q)
-      );
+      if (!normalizedQuery) return true;
+      return [
+        i.id, i.report_id, i.title, i.description, i.region, i.location,
+        i.severity, i.status, i.category, i.assigned_to,
+        i.department, i.assigned_department, i.department_name,
+      ].some((value) => String(value || '').toLowerCase().includes(normalizedQuery));
     });
 
   return filtered.sort((a, b) => {
     if (sortBy === 'newest') return b.opened_at - a.opened_at;
     if (sortBy === 'oldest') return a.opened_at - b.opened_at;
-
     return severityRank(a.severity) - severityRank(b.severity) ||
       a.opened_at - b.opened_at;
   });
@@ -384,4 +390,119 @@ export function incidentsToCsv(incidents = []) {
   return [CSV_HEADERS, ...rows]
     .map((row) => row.map(escapeCsvValue).join(','))
     .join('\r\n');
+}
+
+
+function parseCsvRow(line) {
+  const values = [];
+  let value = '';
+  let quoted = false;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+
+    if (char === '"') {
+      if (quoted && line[i + 1] === '"') {
+        value += '"';
+        i += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (char === ',' && !quoted) {
+      values.push(value.trim());
+      value = '';
+    } else {
+      value += char;
+    }
+  }
+
+  if (quoted) {
+    throw new Error('Unclosed quoted field');
+  }
+
+  values.push(value.trim());
+  return values;
+}
+
+/**
+ * Validate an incident CSV before importing records.
+ * Returns valid records and row-specific validation errors.
+ */
+export function validateIncidentCsv(csv, existingReportIds = []) {
+  const lines = String(csv || '')
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+
+  if (lines.length < 2) {
+    return { validRows: [], errors: [{ row: 0, reason: 'CSV contains no incident records.' }] };
+  }
+
+  let headers;
+  try {
+    headers = parseCsvRow(lines[0]).map((header) => header.toLowerCase());
+  } catch {
+    return { validRows: [], errors: [{ row: 1, reason: 'Invalid CSV header format.' }] };
+  }
+
+  const requiredHeaders = ['report id', 'incident type', 'severity', 'status', 'timestamp'];
+  const missingHeaders = requiredHeaders.filter((header) => !headers.includes(header));
+
+  if (missingHeaders.length) {
+    return {
+      validRows: [],
+      errors: [{ row: 1, reason: `Missing columns: ${missingHeaders.join(', ')}` }],
+    };
+  }
+
+  const indexes = Object.fromEntries(
+    requiredHeaders.map((header) => [header, headers.indexOf(header)])
+  );
+
+  const seenIds = new Set(existingReportIds.map((id) => String(id).trim()));
+  const validRows = [];
+  const errors = [];
+
+  lines.slice(1).forEach((line, index) => {
+    const rowNumber = index + 2;
+
+    try {
+      const values = parseCsvRow(line);
+      const reportId = values[indexes['report id']] || '';
+      const category = values[indexes['incident type']] || '';
+      const severity = (values[indexes.severity] || '').toLowerCase();
+      const status = (values[indexes.status] || '').toLowerCase();
+      const timestamp = values[indexes.timestamp] || '';
+      const openedAt = Date.parse(timestamp);
+      const reasons = [];
+
+      if (!reportId) reasons.push('Report ID is required.');
+      if (!category) reasons.push('Incident Type is required.');
+      if (!SEVERITIES.includes(severity)) reasons.push('Invalid severity.');
+      if (!STATUSES.includes(status)) reasons.push('Invalid status.');
+      if (!timestamp || Number.isNaN(openedAt)) reasons.push('Invalid timestamp.');
+
+      if (reportId && seenIds.has(reportId)) {
+        reasons.push('Duplicate report ID.');
+      }
+
+      if (reasons.length) {
+        errors.push({ row: rowNumber, reportId, reason: reasons.join(' ') });
+        return;
+      }
+
+      seenIds.add(reportId);
+      validRows.push({
+        report_id: reportId,
+        category,
+        severity,
+        status,
+        opened_at: openedAt,
+      });
+    } catch {
+      errors.push({ row: rowNumber, reason: 'Malformed CSV row.' });
+    }
+  });
+
+  return { validRows, errors };
 }

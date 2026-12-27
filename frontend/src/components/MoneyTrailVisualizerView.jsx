@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   GitMerge,
   ArrowRight,
@@ -43,7 +43,6 @@ import {
   exportPmlaSection12StrApi,
   fetchNetworkClusterAnalysisApi,
   defaultMoneyTrailStore,
-  MONEY_TRAIL_CHANGED_EVENT,
 } from '../api';
 
 function formatInr(val) {
@@ -119,42 +118,40 @@ export default function MoneyTrailVisualizerView() {
   const [rawCsvInput, setRawCsvInput] = useState('');
   const [ingestStatus, setIngestStatus] = useState(null);
 
+  const requestId = useRef(0);
+  const [loadError, setLoadError] = useState(null);
+
   // Load analysis
   async function loadData(targetCase = caseId) {
+    const request = ++requestId.current;
     setLoading(true);
+    setLoadError(null);
+    setAnalysis(null);
+    setClusterAnalysis(null);
+    setSelectedBatchAccountIds(new Set());
     try {
       const data = await fetchMoneyTrailAnalysisApi(targetCase);
+      if (request !== requestId.current) return;
       setAnalysis(data);
-      if (data && data.nodes && data.nodes.length > 0 && !selectedNodeId) {
-        // Select central hub or first critical account by default
-        const hub = data.nodes.find((n) => n.is_mule_hub) || data.nodes[0];
-        setSelectedNodeId(hub.account_id);
-      }
-      try {
-        const cData = await fetchNetworkClusterAnalysisApi(targetCase);
-        setClusterAnalysis(cData);
-      } catch {
-        setClusterAnalysis(defaultMoneyTrailStore.getNetworkClusterAnalysis(targetCase));
-      }
-    } catch (err) {
-      console.warn('Failed to load money trail from backend API, using client store:', err);
-      const offlineData = defaultMoneyTrailStore.getAnalysis(targetCase);
-      setAnalysis(offlineData);
-      setClusterAnalysis(defaultMoneyTrailStore.getNetworkClusterAnalysis(targetCase));
+      const hub = data.nodes.find(node => node.is_mule_hub) || data.nodes[0];
+      setSelectedNodeId(hub?.account_id || null);
+      const cluster = await fetchNetworkClusterAnalysisApi(targetCase);
+      if (request === requestId.current) setClusterAnalysis(cluster);
+    } catch (error) {
+      if (request === requestId.current) setLoadError(error.message);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }
 
   // PMLA Section 12 STR Handlers
   async function handleOpenPmlaStrModal() {
     setIsGeneratingStr(true);
+    setStrData(null);
     setStrModalOpen(true);
     try {
       const targetIds = selectedBatchAccountIds.size > 0 ? Array.from(selectedBatchAccountIds) : null;
-      let res;
-      try {
-        res = await exportPmlaSection12StrApi({
+      const res = await exportPmlaSection12StrApi({
           case_id: caseId,
           target_account_ids: targetIds,
           officer_name: officerForm.officer_name,
@@ -162,18 +159,10 @@ export default function MoneyTrailVisualizerView() {
           police_station: officerForm.police_station,
           fir_number: officerForm.fir_number || `FIR-2026-${caseId.replace('CASE-', '')}-CYBER`,
         });
-      } catch {
-        res = defaultMoneyTrailStore.generatePmlaSection12Str(caseId, {
-          target_account_ids: targetIds,
-          officer_name: officerForm.officer_name,
-          officer_badge_id: officerForm.officer_badge_id,
-          police_station: officerForm.police_station,
-          fir_number: officerForm.fir_number,
-        });
-      }
       setStrData(res);
     } catch (e) {
-      console.error('Error generating PMLA STR:', e);
+      setStrModalOpen(false);
+      setLoadError(e.message);
     } finally {
       setIsGeneratingStr(false);
     }
@@ -205,13 +194,17 @@ export default function MoneyTrailVisualizerView() {
   }
 
   useEffect(() => {
-    loadData(caseId);
-
-    const onStoreChange = (e) => {
-      if (e.detail) setAnalysis(e.detail);
-    };
-    window.addEventListener(MONEY_TRAIL_CHANGED_EVENT, onStoreChange);
-    return () => window.removeEventListener(MONEY_TRAIL_CHANGED_EVENT, onStoreChange);
+    if (caseId.trim()) {
+      loadData(caseId, { resetSelection: true });
+    } else {
+      setAnalysis(null);
+      setSelectedBatchAccountIds(new Set());
+      setSelectedNodeId(null);
+      setPreviewNoticeData(null);
+      setPdfGenerationStatus(null);
+      setStrReport(null);
+    }
+    return () => { requestId.current += 1; };
   }, [caseId]);
 
   // Load sample CSV into text box
@@ -224,7 +217,8 @@ export default function MoneyTrailVisualizerView() {
 
   // Handle CSV Ingestion
   async function handleIngestCsv() {
-    if (!rawCsvInput.trim()) return;
+    if (!rawCsvInput.trim() || !caseId.trim()) return;
+    const request = ++requestId.current;
     setLoading(true);
     setIngestStatus(null);
     try {
@@ -233,13 +227,21 @@ export default function MoneyTrailVisualizerView() {
         raw_csv: rawCsvInput,
         format: 'CSV',
       });
+      if (request !== requestId.current) return;
+      setLoadError(null);
+      setClusterAnalysis(null);
+      setSelectedBatchAccountIds(new Set());
+      setSelectedNodeId(result.nodes[0]?.account_id || null);
       setAnalysis(result);
       setIngestStatus({ success: true, message: `Reconstructed ${result.nodes.length} nodes & ${result.edges.length} flow hops!` });
       setActiveTab('hop-graph');
+      const cluster = await fetchNetworkClusterAnalysisApi(caseId).catch(() => null);
+      if (request === requestId.current) setClusterAnalysis(cluster);
     } catch (err) {
+      if (request !== requestId.current) return;
       setIngestStatus({ success: false, message: `Ingestion failed: ${err.message}` });
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }
 
@@ -272,7 +274,8 @@ export default function MoneyTrailVisualizerView() {
 
   // Export Section 102 Schedule as CSV
   function handleDownloadCsv() {
-    const csvContent = defaultMoneyTrailStore.exportScheduleAsCsv(caseId);
+    if (!analysis?.section_102_schedule) return;
+    const csvContent = defaultMoneyTrailStore.exportScheduleAsCsv(caseId, analysis.section_102_schedule);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -344,8 +347,18 @@ export default function MoneyTrailVisualizerView() {
   function handleOpenFreezeModal(singleAccountId = null) {
     if (singleAccountId) {
       setSelectedBatchAccountIds(new Set([singleAccountId]));
-    } else if (selectedBatchAccountIds.size === 0 && selectedNode) {
-      setSelectedBatchAccountIds(new Set([selectedNode.account_id]));
+    } else if (selectedBatchAccountIds.size === 0) {
+      if (selectedNode) {
+        setSelectedBatchAccountIds(new Set([selectedNode.account_id]));
+      } else {
+        // Make the default explicit (same set the modal shows) so the
+        // submitted account_ids match what the officer reviews — never send []
+        // (backend treats [] as "all accounts").
+        const fallback = (analysis?.section_102_schedule?.items || [])
+          .slice(0, 3)
+          .map((it) => it.beneficiary_account);
+        setSelectedBatchAccountIds(new Set(fallback));
+      }
     }
     setPdfGenerationStatus(null);
     setPreviewNoticeData(null);
@@ -356,9 +369,8 @@ export default function MoneyTrailVisualizerView() {
   const selectedModalAccounts = useMemo(() => {
     if (!analysis || !analysis.section_102_schedule) return [];
     const items = analysis.section_102_schedule.items;
-    if (selectedBatchAccountIds.size === 0) {
-      return items.slice(0, 3);
-    }
+    // Never show a "fallback" selection that isn't actually selected — the
+    // preview/PDF must target exactly what the officer sees.
     return items.filter((it) => selectedBatchAccountIds.has(it.beneficiary_account));
   }, [analysis, selectedBatchAccountIds]);
 
@@ -367,11 +379,16 @@ export default function MoneyTrailVisualizerView() {
   }, [selectedModalAccounts]);
 
   async function handleFetchNoticePreview() {
+    const accountIds = Array.from(selectedBatchAccountIds);
+    if (accountIds.length === 0) {
+      setPdfGenerationStatus({ success: false, message: 'Select at least one target account before generating a notice.' });
+      return;
+    }
     setPreviewLoading(true);
     try {
       const res = await previewSection102NoticeApi({
         case_id: caseId,
-        account_ids: Array.from(selectedBatchAccountIds),
+        account_ids: accountIds,
         officer_name: officerForm.officer_name,
         officer_badge_id: officerForm.officer_badge_id,
         police_station: officerForm.police_station,
@@ -381,18 +398,24 @@ export default function MoneyTrailVisualizerView() {
       setPreviewNoticeData(res);
     } catch (err) {
       console.error('Failed to preview notice:', err);
+      setPdfGenerationStatus({ success: false, message: `Preview failed: ${err.message}` });
     } finally {
       setPreviewLoading(false);
     }
   }
 
   async function handleDownloadCertifiedPdf() {
+    const accountIds = Array.from(selectedBatchAccountIds);
+    if (accountIds.length === 0) {
+      setPdfGenerationStatus({ success: false, message: 'Select at least one target account before generating a certified freeze notice.' });
+      return;
+    }
     setIsGeneratingPdf(true);
     setPdfGenerationStatus(null);
     try {
       const res = await generateSection102PdfApi({
         case_id: caseId,
-        account_ids: Array.from(selectedBatchAccountIds),
+        account_ids: accountIds,
         officer_name: officerForm.officer_name,
         officer_badge_id: officerForm.officer_badge_id,
         police_station: officerForm.police_station,
@@ -436,6 +459,8 @@ export default function MoneyTrailVisualizerView() {
               on accounts where funds are still resting.
             </p>
           </div>
+
+          {loadError && <p role="alert" className="text-red-300">{loadError}</p>}
 
           {/* Quick Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">

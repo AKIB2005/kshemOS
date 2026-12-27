@@ -317,7 +317,13 @@ export default function Shell({
         { key: 'takedown-generator', label: 'Domain Abuse Takedown', dotColor: 'bg-blue-600', portal: 'citizen' },
         { key: 'field-seizure', label: 'Field Seizure Companion', dotColor: 'bg-emerald-600', portal: 'citizen' },
         { key: 'emergency-killswitch', label: 'Emergency Kill-Switch', dotColor: 'bg-red-600', portal: 'citizen' },
+        { key: 'recovery-journey', label: 'Victim Recovery Journey', dotColor: 'bg-emerald-600', portal: 'citizen' },
+        { key: 'cyberbullying-center', label: 'Cyberbullying & Extortion Center', dotColor: 'bg-red-600', portal: 'citizen' },
         { key: 'voice-deepfake', label: 'Voice Deepfake Detector', dotColor: 'bg-indigo-600', portal: 'citizen' },
+        { key: 'audio-forensics', label: 'Audio Forensics', dotColor: 'bg-indigo-400', portal: 'citizen' },
+        { key: 'regional-heatmap', label: 'Regional Scam Heatmap', portal: 'citizen' },
+        { key: 'guardian-sos', label: 'Guardian SOS Circle', portal: 'citizen' },
+        { key: 'transfer-cooloff', label: 'Transfer Cool-Off Guard', portal: 'citizen' },
         { key: 'multilingual-speech', label: 'Indic Speech ASR', dotColor: 'bg-purple-600', portal: 'citizen' },
         { key: 'incident-notifications', label: 'Incident Notifications', dotColor: 'bg-indigo-500', portal: 'citizen' },
         { key: 'advisory-subscriptions', label: 'Advisory Subscriptions', dotColor: 'bg-amber-600', portal: 'citizen' },
@@ -341,6 +347,9 @@ export default function Shell({
         { key: 'jurisdiction', label: 'Jurisdiction Config', portal: 'officer' },
         { key: 'dpdp-redaction', label: 'DPDP Redaction & Masking', portal: 'officer' },
         { key: 'stage-inspector', label: 'Stage & Uniform Inspector', portal: 'officer' },
+        { key: 'case-audit', label: 'Case Audit Chain', portal: 'officer' },
+        { key: 'shift-handover', label: 'Shift Handover', portal: 'officer' },
+        { key: 'bank-freeze-notice', label: 'Bank Freeze Notice', portal: 'officer' },
       ],
     },
     {
@@ -595,6 +604,27 @@ export default function Shell({
                   portal: 'citizen',
                 },
                 {
+                  key: 'audio-forensics',
+                  label: 'Audio Forensics',
+                  dotColor: 'bg-indigo-400',
+                  portal: 'citizen',
+                },
+                {
+                  key: 'regional-heatmap',
+                  label: 'Regional Scam Heatmap',
+                  portal: 'citizen',
+                },
+                {
+                  key: 'guardian-sos',
+                  label: 'Guardian SOS Circle',
+                  portal: 'citizen',
+                },
+                {
+                  key: 'transfer-cooloff',
+                  label: 'Transfer Cool-Off Guard',
+                  portal: 'citizen',
+                },
+                {
                   key: 'multilingual-speech',
                   label: 'Indic Speech ASR',
                   dotColor: 'bg-purple-600',
@@ -661,6 +691,9 @@ export default function Shell({
                 { key: 'takedown-generator', label: 'Abuse Takedown Notice', portal: 'officer' },
                 { key: 'field-seizure', label: 'Field Seizure Companion', portal: 'officer' },
                 { key: 'voice-deepfake', label: 'Voice Deepfake Detector', portal: 'officer' },
+                { key: 'case-audit', label: 'Case Audit Chain', portal: 'officer' },
+                { key: 'shift-handover', label: 'Shift Handover', portal: 'officer' },
+                { key: 'bank-freeze-notice', label: 'Bank Freeze Notice', portal: 'officer' },
               ])}
             </div>
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 
 import pytest
 from fastapi import HTTPException, UploadFile
@@ -32,17 +33,18 @@ def create_upload(
     )
 
 
-def test_currency_analysis_returns_inconclusive():
+def test_low_quality_currency_analysis_returns_inconclusive():
     result = service.analyze_currency_image(create_test_image())
 
     assert result["verdict"] == "inconclusive"
     assert result["confidence"] == 0.0
     assert "reasons" in result
     assert "signals" in result
-    assert result["quality_status"] in ("acceptable", "needs_retake")
+    assert result["quality_status"] == "needs_retake"
     assert "quality_checks" in result
     assert result["model_version"] == service.MODEL_VERSION
-    assert result["analysis_status"] == "quality_only_model_unavailable"
+    assert result["analysis_status"] == "insufficient_image_quality"
+    assert result["recapture_guidance"]
 
 
 def test_currency_analysis_handles_invalid_image():
@@ -52,6 +54,8 @@ def test_currency_analysis_handles_invalid_image():
     assert result["confidence"] == 0.0
     assert result["quality_status"] == "invalid"
     assert result["quality_checks"]["image_readable"] is False
+    assert result["analysis_status"] == "insufficient_image_quality"
+    assert result["recapture_guidance"]
 
 
 def test_currency_upload_accepts_valid_png():
@@ -60,7 +64,9 @@ def test_currency_upload_accepts_valid_png():
     result = asyncio.run(router.scan(upload))
 
     assert result["verdict"] == "inconclusive"
-    assert result["quality_status"] in ("acceptable", "needs_retake")
+    assert result["quality_status"] == "needs_retake"
+    assert result["analysis_status"] == "insufficient_image_quality"
+    assert result["recapture_guidance"]
 
 
 def test_currency_upload_rejects_unsupported_file_type():
@@ -154,3 +160,18 @@ def test_valid_synthetic_image_retains_existing_contract():
     assert result["verdict"] == "inconclusive"
     assert result["confidence"] == 0.0
     assert {"edge_density", "texture_std", "sharpness_variance", "resolution_score"} <= result["signals"].keys()
+
+
+@pytest.mark.parametrize("size", [(1, 1), (1, 400), (400, 1)])
+def test_tiny_images_return_json_safe_recapture_result(size):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color="white").save(buffer, format="PNG")
+    result = service.analyze_currency_image(buffer.getvalue())
+
+    assert result["quality_status"] == "needs_retake"
+    assert result["analysis_status"] == "insufficient_image_quality"
+    assert result["quality_checks"]["note_fully_visible"] is False
+    assert result["verdict"] == "inconclusive"
+    assert result["confidence"] == 0.0
+    assert result["recapture_guidance"]
+    json.dumps(result, allow_nan=False)
