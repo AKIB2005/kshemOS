@@ -106,7 +106,7 @@ def test_currency_upload_rejects_malformed_image():
 def make_synthetic_note(kind: str = "valid") -> bytes:
     """Deterministic non-currency image with controlled quality defects."""
     import numpy as np
-    from PIL import ImageDraw, ImageFilter
+    from PIL import ImageFilter
 
     width, height = 1200, 600
     grid = np.indices((height, width))
@@ -116,8 +116,9 @@ def make_synthetic_note(kind: str = "valid") -> bytes:
         pixels = (pixels // 10).astype(np.uint8)
     image = Image.fromarray(pixels, "L").convert("RGB")
     if kind in ("valid", "blurred", "dark"):
-        # Plain margin isolates the printed region from the photo boundary.
-        image = Image.new("RGB", (1200, 600), "white") if kind != "dark" else Image.new("RGB", (1200, 600), (10, 10, 10))
+        # Smooth margin isolates printed detail from frame boundary.
+        canvas_color = (145, 145, 145) if kind != "dark" else (10, 10, 10)
+        image = Image.new("RGB", (1200, 600), canvas_color)
         pattern = Image.fromarray(pixels[50:550, 50:1150], "L").convert("RGB")
         image.paste(pattern, (50, 50))
     if kind == "blurred":
