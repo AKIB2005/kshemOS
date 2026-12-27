@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import {
     appendLocalAuditEvent,
     buildLocalDossierExport,
@@ -456,19 +456,24 @@ export default function CaseAuditDrawer({
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-mono font-bold text-cyan-300">
-                                        #{entry.sequence} • {entry.action}
+                                        #{entry.sequence} â€¢ {entry.action}
                                     </span>
                                     <span className="font-mono text-[11px] text-slate-400">
                                         {entry.timestamp}
                                     </span>
                                 </div>
                                 <div className="mt-1 text-slate-200">
-                                    <strong>{entry.actor}</strong> ({entry.actor_role}) •{" "}
+                                    <strong>{entry.actor}</strong> ({entry.actor_role}) â€¢{" "}
                                     <span className="font-mono text-slate-300">
-                                        {entry.from_state} → {entry.to_state}
+                                        {entry.from_state} â†’ {entry.to_state}
                                     </span>
                                 </div>
-                                {entry.metadata && Object.keys(entry.metadata).length > 0 && (
+                                {entry.metadata?.target_agency && (
+                                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] text-cyan-200">
+                                        <span className="font-semibold">Receiving Agency:</span>
+                                        <span>{entry.metadata.target_agency}</span>
+                                    </div>
+                                )}                                {entry.metadata && Object.keys(entry.metadata).length > 0 && (
                                     <div className="mt-1.5 rounded bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-300">
                                         {JSON.stringify(entry.metadata)}
                                     </div>
@@ -540,6 +545,20 @@ export default function CaseAuditDrawer({
                             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
                         />
                     </div>
+                    <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-400">
+                            Receiving Agency
+                        </label>
+                        <input
+                            type="text"
+                            value={targetAgency}
+                            onChange={(e) => setTargetAgency(e.target.value)}
+                            placeholder="Receiving Agency / Nodal Unit"
+                            required
+                            aria-label="Receiving agency"
+                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                        />
+                    </div>
                     <div className="flex justify-end">
                         <button
                             type="submit"
@@ -555,13 +574,7 @@ export default function CaseAuditDrawer({
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
                         Export Verifiable Inter-Agency Dossier
                     </div>
-                    <input
-                        type="text"
-                        value={targetAgency}
-                        onChange={(e) => setTargetAgency(e.target.value)}
-                        placeholder="Receiving Agency / Nodal Unit"
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                    />
+                    
                     <textarea
                         rows={2}
                         value={caseNotes}
