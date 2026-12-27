@@ -319,7 +319,6 @@ class Incident(BaseModel):
     )
 
 
-
 class IncidentCreateRequest(BaseModel):
     category: str = Field(..., description="scam_call | counterfeit | fraud_tx | other")
     description: str = Field(..., min_length=1)
@@ -1957,6 +1956,7 @@ class RetryNotificationResponse(BaseModel):
     success: bool
     notification: IncidentNotificationPayload
     message: str
+
 # ======================================================
 # DPDP ACT REDACTION & IDENTITY MASKING PIPELINE MODELS
 # ======================================================
@@ -3546,6 +3546,7 @@ class CommanderSignoffRequest(BaseModel):
     action: Literal["approve_publish", "dismiss"] = "approve_publish"
     notes: Optional[str] = None
 
+
 class CitizenMeshAdvisoryQuery(BaseModel):
     pincode: Optional[str] = None
     lat: Optional[float] = None
@@ -3595,6 +3596,26 @@ class ScreenRecaptureAnalysis(BaseModel):
     heatmap_grid: List[List[float]] = Field(default_factory=list)
 
 
+class VisualArtifactHallmark(BaseModel):
+    hallmark_type: str = Field(..., description="e.g. virtual_chroma_fringe, perspective_warp, non_standard_stars")
+    severity: str = Field(..., description="critical, high, medium, low")
+    confidence_score: float = Field(..., ge=0.0, le=1.0)
+    title: str
+    description: str
+    bounding_box: Optional[Dict[str, float]] = Field(default=None, description="Normalized coordinates x, y, width, height")
+    regulation_reference: Optional[str] = None
+
+
+class UniformInspectionResult(BaseModel):
+    claimed_agency: str
+    claimed_rank: Optional[str] = None
+    uniform_matches_agency: bool
+    insignia_validity: str = Field(..., description="forged, suspicious, compliant, inconclusive")
+    star_count_discrepancy: Optional[str] = None
+    discrepancies: List[str] = Field(default_factory=list)
+    official_regulation_summary: str
+
+
 class StageUniformInspectionResponse(BaseModel):
     inspection_id: str
     image_sha256: str
@@ -3630,26 +3651,6 @@ class StageInspectionStatsResponse(BaseModel):
     cbi_impersonations: int
     police_uniform_forgeries: int
     vault_evidence_preserved: int
-
-
-class VisualArtifactHallmark(BaseModel):
-    hallmark_type: str = Field(..., description="e.g. virtual_chroma_fringe, perspective_warp, non_standard_stars")
-    severity: str = Field(..., description="critical, high, medium, low")
-    confidence_score: float = Field(..., ge=0.0, le=1.0)
-    title: str
-    description: str
-    bounding_box: Optional[Dict[str, float]] = Field(default=None, description="Normalized coordinates x, y, width, height")
-    regulation_reference: Optional[str] = None
-
-
-class UniformInspectionResult(BaseModel):
-    claimed_agency: str
-    claimed_rank: Optional[str] = None
-    uniform_matches_agency: bool
-    insignia_validity: str = Field(..., description="forged, suspicious, compliant, inconclusive")
-    star_count_discrepancy: Optional[str] = None
-    discrepancies: List[str] = Field(default_factory=list)
-    official_regulation_summary: str
 
 
 # ---------- AI Digital Arrest Video Call Interceptor & Watermark Analyzer ----------
@@ -3903,6 +3904,8 @@ class HoneypotFreezeMulesRequest(BaseModel):
     officer_badge_id: Optional[str] = "CYBER-INV-7749"
     officer_name: Optional[str] = "Inspector R. K. Sharma"
     police_station: Optional[str] = "Special Cyber Crime Police Station, Central District"
+
+# ============================================================================
 # TRAI TCCCPR SMS Header & DLT Template Spoofing Verifier Models
 # ============================================================================
 
@@ -3979,6 +3982,7 @@ class UrlUnshortenRequest(BaseModel):
 
 class UrlUnshortenResponse(BaseModel):
     trace: UnshortenedUrlTrace
+
 # =============================================================================
 # CITIZEN DIGITAL SAFETY GUARDIAN BROWSER EXTENSION MODELS
 # =============================================================================
