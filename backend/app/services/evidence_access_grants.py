@@ -44,6 +44,9 @@ _init()
 
 
 def create(*, case_id, recipient_id, created_by, expires_at, can_read, can_download):
+    if str(recipient_id).strip() == str(created_by).strip():
+        raise ValueError("Grant creator cannot grant evidence access to themselves")
+
     now = int(time.time())
     if expires_at <= now:
         raise ValueError("Grant expiry must be in the future")
@@ -81,6 +84,9 @@ def get(grant_id):
 
 
 def revoke(grant_id, actor_id):
+    if str(recipient_id).strip() == str(created_by).strip():
+        raise ValueError("Grant creator cannot grant evidence access to themselves")
+
     now = int(time.time())
     with _lock, _connect() as db:
         cur = db.execute("""
