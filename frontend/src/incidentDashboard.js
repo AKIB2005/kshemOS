@@ -214,6 +214,34 @@ export function computeCoverage(incidents, staffing) {
   });
 }
 
+// Default time window for identifying reports that may describe the same incident.
+export const DUPLICATE_WINDOW_MINUTES = 60;
+
+/**
+ * Find reports that may describe the same incident.
+ * Matching requires the same category and region within the configured time window.
+ * Original incidents are never modified.
+ */
+export function findPotentialDuplicates(candidate, incidents, windowMinutes = DUPLICATE_WINDOW_MINUTES) {
+  if (!candidate || !Array.isArray(incidents)) return [];
+  if (!Number.isFinite(candidate.opened_at) || windowMinutes < 0) return [];
+
+  const windowMs = windowMinutes * MINUTE;
+
+  return incidents.filter((existing) => {
+    if (!existing || existing.id === candidate.id) return false;
+    if (existing.category !== candidate.category) return false;
+    if (existing.region !== candidate.region) return false;
+    if (!Number.isFinite(existing.opened_at)) return false;
+
+    return Math.abs(existing.opened_at - candidate.opened_at) <= windowMs;
+  }).map((existing) => ({
+    incident: existing,
+    time_difference_minutes: Math.abs(existing.opened_at - candidate.opened_at) / MINUTE,
+    match_reasons: ['category', 'region', 'reporting_time'],
+  }));
+}
+
 export function escalationReasons(incident, now) {
   if (!isActive(incident)) return [];
   const reasons = [];
