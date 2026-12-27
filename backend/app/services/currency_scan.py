@@ -105,8 +105,7 @@ def analyze_currency_image(image_bytes: bytes) -> dict:
     contrast = float(gray.std())
     lighting_ok = MIN_BRIGHTNESS <= brightness <= MAX_BRIGHTNESS and contrast >= MIN_CONTRAST
 
-    # Conservative framing heuristic: significant detail at the image boundary
-    # can indicate clipping. This cannot prove whether a note is fully visible.
+    # Conservative framing heuristic: detail at the boundary may indicate clipping.
     strip = max(2, min(width, height) // 30)
     # Compare the boundary's edge activity against printed details across
     # the image. A busy boundary suggests the note may leave the frame.
