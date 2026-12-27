@@ -1,6 +1,7 @@
-﻿import DetectionPerformancePanel from './DetectionPerformancePanel';
+import DetectionPerformancePanel from './DetectionPerformancePanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkApiHealth } from '../utils/apiHealth';
+import { appendLocalAuditEvent } from '../auditVerifier';
 
 import { Clock, Inbox, Radio, WifiOff, ShieldAlert, Users, Network, ArrowRightLeft, X, Filter, RotateCcw, Download } from 'lucide-react';
 import MutualAidRebalanceView from './jurisdiction/MutualAidRebalanceView';
@@ -167,6 +168,91 @@ function FeedStatus({ source, now, error }) {
 
 
 export default function IncidentDashboardView({ analystToken = '', externalFeed = null }) {
+  const [bulkSelectedIds, setBulkSelectedIds] = useState([]);
+  const [bulkTag, setBulkTag] = useState('');
+  const [bulkMessage, setBulkMessage] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const handleBulkTag = async (operation) => {
+    const tag = bulkTag.trim();
+
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,31}$/.test(tag)) {
+      setBulkMessage('Enter a valid tag (1–32 characters: letters, numbers, spaces, _ or -).');
+      return;
+    }
+
+    const targets = incidents.filter((item) => bulkSelectedIds.includes(item.id));
+    if (!targets.length) {
+      setBulkMessage('Select at least one incident.');
+      return;
+    }
+
+    setBulkBusy(true);
+    setBulkMessage('');
+
+    let updated = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    try {
+      for (const incident of targets) {
+        const existing = Array.isArray(incident.tags) ? incident.tags : [];
+        const hasTag = existing.some(
+          (item) => String(item).toLowerCase() === tag.toLowerCase()
+        );
+
+        if ((operation === 'add' && hasTag) ||
+            (operation === 'remove' && !hasTag)) {
+          skipped++;
+          continue;
+        }
+
+        const tags = operation === 'add'
+          ? [...existing, tag]
+          : existing.filter((item) => String(item).toLowerCase() !== tag.toLowerCase());
+
+        try {
+          const result = await updateIncident(
+            incident.id,
+            { tags },
+            source,
+            incident
+          );
+
+          if (result?._syncStatus === 'conflict') {
+            failed++;
+            continue;
+          }
+
+          await appendLocalAuditEvent(incident.id, {
+            actor: 'Administrator',
+            actor_role: 'admin',
+            action: operation === 'add' ? 'bulk_tags_added' : 'bulk_tags_removed',
+            from_state: incident.status || 'active',
+            to_state: incident.status || 'active',
+            metadata: {
+              tag,
+              operation,
+              selected_count: targets.length,
+            },
+          });
+
+          updated++;
+        } catch {
+          failed++;
+        }
+      }
+
+      await refresh();
+      setBulkMessage(
+        `${operation === 'add' ? 'Add' : 'Remove'} complete: ${updated} updated, ${skipped} unchanged, ${failed} failed.`
+      );
+
+      if (failed === 0) setBulkSelectedIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const ownFeed = useIncidentFeed({ enabled: !externalFeed });
   const feed = externalFeed?.feed ?? ownFeed.feed;
@@ -665,6 +751,71 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
               onFilterChange={handleFilterChange}
             />
 
+            <section className="my-5 rounded-xl border border-[var(--navy-line)] p-4" aria-label="Bulk incident tagging">
+              <h3 className="mb-3 font-semibold">Bulk incident tagging</h3>
+
+              <div className="mb-3 flex flex-wrap gap-2">
+                <input
+                  value={bulkTag}
+                  onChange={(event) => setBulkTag(event.target.value)}
+                  placeholder="Tag (max 32 characters)"
+                  maxLength={32}
+                  aria-label="Tag name"
+                  className="rounded-lg border border-[var(--navy-line)] bg-transparent px-3 py-2"
+                />
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => handleBulkTag('add')}
+                  className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
+                >
+                  Add tag
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => handleBulkTag('remove')}
+                  className="rounded-lg border px-4 py-2 disabled:opacity-50"
+                >
+                  Remove tag
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSelectedIds(visible.map((item) => item.id))}
+                  className="rounded-lg border px-4 py-2"
+                >
+                  Select visible
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSelectedIds([])}
+                  className="rounded-lg border px-4 py-2"
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-2">
+                {visible.map((incident) => (
+                  <label key={incident.id} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={bulkSelectedIds.includes(incident.id)}
+                      onChange={(event) => setBulkSelectedIds((current) =>
+                        event.target.checked
+                          ? [...current, incident.id]
+                          : current.filter((id) => id !== incident.id)
+                      )}
+                    />
+                    <span>{incident.title || incident.id}</span>
+                  </label>
+                ))}
+              </div>
+
+              <p className="mt-2 text-sm" role="status">
+                {bulkSelectedIds.length} incidents selected. {bulkBusy ? 'Updating...' : bulkMessage}
+              </p>
+            </section>
             <div className={`grid gap-5 ${selected ? 'lg:grid-cols-2' : ''}`}>
 
               <IncidentList
