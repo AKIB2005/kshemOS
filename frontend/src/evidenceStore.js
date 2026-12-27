@@ -345,6 +345,51 @@ export function safeLocalStorage() {
   return null;
 }
 
+export function validateEvidenceMetadata(evidence = {}) {
+  const fields = [
+    {
+      key: 'title',
+      valid: typeof evidence.title === 'string'
+        && evidence.title.trim().length > 0
+        && evidence.title.trim() !== 'Untitled Evidence Item',
+    },
+    {
+      key: 'description',
+      valid: typeof evidence.description === 'string'
+        && evidence.description.trim().length > 0,
+    },
+    {
+      key: 'source',
+      valid: typeof evidence.source === 'string'
+        && evidence.source.trim().length > 0,
+    },
+    {
+      key: 'submission_timestamp',
+      valid: Number.isFinite(
+        typeof evidence.ingested_at === 'number'
+          ? evidence.ingested_at
+          : Date.parse(evidence.submitted_at || '')
+      ),
+    },
+    {
+      key: 'incident_reference',
+      valid: [evidence.case_id, evidence.incident_id]
+        .some((value) => typeof value === 'string' && value.trim().length > 0),
+    },
+  ];
+
+  const missingFields = fields.filter((field) => !field.valid).map((field) => field.key);
+  const completedCount = fields.length - missingFields.length;
+
+  return {
+    is_complete: missingFields.length === 0,
+    completion_percentage: Math.round((completedCount / fields.length) * 100),
+    missing_fields: missingFields,
+    invalid_fields: missingFields,
+    status: missingFields.length === 0 ? 'COMPLETE' : 'INCOMPLETE',
+  };
+}
+
 export function createLocalEvidenceStore(storage = safeLocalStorage(), { notify = () => {} } = {}) {
   const memStore = new Map();
 
@@ -1118,6 +1163,7 @@ export function createLocalEvidenceStore(storage = safeLocalStorage(), { notify 
     uploadEvidenceViaLink,
     revokeUploadLink,
     getEvidenceItem,
+    validateEvidenceMetadata,
     ingestEvidenceItem,
     getCustodialLedger,
     logCustodialAction,
