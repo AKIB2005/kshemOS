@@ -285,10 +285,12 @@ class Incident(BaseModel):
     opened_at: int = Field(..., description="Epoch milliseconds")
     first_response_at: Optional[int]
     resolved_at: Optional[int]
- feat/722-incident-closure-checklist
     closure_requirements: list[str] = Field(default_factory=list)
     closure_checklist: dict[str, bool] = Field(default_factory=dict)
-
+    response_target_ms: Optional[int] = None
+    resolution_target_ms: Optional[int] = None
+    response_due_at: Optional[int] = None
+    resolution_due_at: Optional[int] = None
     updated_at: Optional[int] = Field(
         None, description="Epoch milliseconds of the last mutation"
     )
@@ -312,7 +314,6 @@ class Incident(BaseModel):
         default=None,
         description="Automated risk assessment, contributing factors, and override history",
     )
-
 
 
 class IncidentCreateRequest(BaseModel):
@@ -346,14 +347,11 @@ class IncidentUpdateRequest(BaseModel):
     severity: Optional[Severity] = None
     assigned_to: Optional[str] = Field(None, description="Officer code; empty string unassigns")
     linked_account: Optional[str] = Field(None, description="Account ID; empty string unlinks")
- feat/722-incident-closure-checklist
     closure_requirements: Optional[list[str]] = None
     closure_checklist: Optional[dict[str, bool]] = None
-
     notes: Optional[str] = Field(
         None, description="Append a field note to the incident timeline"
     )
-
     expected_version: Optional[int] = Field(None, description="Client's expected version for concurrency checking")
     force: bool = Field(False, description="Override concurrency conflict if true")
     operation_id: Optional[str] = Field(
@@ -773,7 +771,6 @@ class InAppAdvisoryFeedItem(BaseModel):
     expires_at: str
     is_expired: bool
     action_checklist: List[str] = Field(default_factory=list)
-
 
 
 # ---------- Automated Chain of Custody & Evidence Vault ----------
@@ -2529,7 +2526,7 @@ class FreezeStatsResponse(BaseModel):
     average_bank_latency_ms: float
     total_amount_protected_inr: float
 
-     # ============================================================
+# ============================================================
 # OFFLINE-FIRST FIELD SEIZURE & DEVICE TRIAGE COMPANION MODELS
 # ============================================================
 
@@ -3242,7 +3239,6 @@ class ProtectedBrandInfo(BaseModel):
 class ProtectedBrandDirectoryResponse(BaseModel):
     total_protected_brands: int
     brands: List[ProtectedBrandInfo]
-
 
 
 # =============================================================================
@@ -4027,5 +4023,3 @@ class PhishHeuristicEvaluationResponse(BaseModel):
     matched_takedown_notice_id: Optional[str] = None
     recommended_action: str
     killswitch_deep_link: str
-
-
