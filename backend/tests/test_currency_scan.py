@@ -100,3 +100,56 @@ def test_currency_upload_rejects_malformed_image():
         asyncio.run(router.scan(upload))
 
     assert exc.value.status_code == 400
+
+
+
+def make_synthetic_note(kind: str = "valid") -> bytes:
+    """Deterministic non-currency image with controlled quality defects."""
+    import numpy as np
+    from PIL import ImageDraw, ImageFilter
+
+    width, height = 1200, 600
+    grid = np.indices((height, width))
+    tiles = ((grid[0] // 5 + grid[1] // 5) % 2).astype(np.uint8)
+    pixels = (tiles * 115 + 85).astype(np.uint8)
+    if kind == "dark":
+        pixels = (pixels // 10).astype(np.uint8)
+    image = Image.fromarray(pixels, "L").convert("RGB")
+    if kind in ("valid", "blurred", "dark"):
+        # Plain margin isolates the printed region from the photo boundary.
+        image = Image.new("RGB", (1200, 600), "white") if kind != "dark" else Image.new("RGB", (1200, 600), (10, 10, 10))
+        pattern = Image.fromarray(pixels[50:550, 50:1150], "L").convert("RGB")
+        image.paste(pattern, (50, 50))
+    if kind == "blurred":
+        image = image.filter(ImageFilter.GaussianBlur(radius=9))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected_check"),
+    [
+        ("dark", "lighting_acceptable"),
+        ("blurred", "sharpness_acceptable"),
+        ("cropped", "note_fully_visible"),
+    ],
+)
+def test_quality_preflight_requires_recapture(kind, expected_check):
+    result = service.analyze_currency_image(make_synthetic_note(kind))
+    assert result["quality_status"] == "needs_retake"
+    assert result["analysis_status"] == "insufficient_image_quality"
+    assert result["quality_checks"][expected_check] is False
+    assert result["recapture_guidance"]
+    assert result["verdict"] == "inconclusive"
+    assert result["confidence"] == 0.0
+
+
+def test_valid_synthetic_image_retains_existing_contract():
+    result = service.analyze_currency_image(make_synthetic_note())
+    assert result["quality_status"] == "acceptable"
+    assert result["analysis_status"] == "quality_only_model_unavailable"
+    assert result["recapture_guidance"] == []
+    assert result["verdict"] == "inconclusive"
+    assert result["confidence"] == 0.0
+    assert {"edge_density", "texture_std", "sharpness_variance", "resolution_score"} <= result["signals"].keys()
