@@ -16,6 +16,7 @@ import {
   getDashboardSnapshot,
   incidentsToCsv,
   summarizeBySeverityAndRegion,
+  summarizeOfficerWorkloads,
 } from './incidentDashboard.js';
 import { createLocalIncidentStore } from './incidentStore.js';
 
@@ -428,5 +429,54 @@ test('combines severity and status filters using AND logic', () => {
       status: 'new',
     }, NOW).map((i) => i.id),
     ['a']
+  );
+});
+
+test('summarizes officer workloads, status counts, and high-load flags', () => {
+  const officers = [
+    { officer_id: 'OFF-1', name: 'Officer One', region: 'North', department: 'Cyber' },
+    { officer_id: 'OFF-2', name: 'Officer Two', region: 'South', department: 'Traffic' },
+  ];
+
+  const incidents = [
+    incident({ id: 'a', assigned_to: 'OFF-1', severity: 'critical', status: 'new' }),
+    incident({ id: 'b', assigned_to: 'OFF-1', severity: 'critical', status: 'in_progress' }),
+    incident({ id: 'c', assigned_to: 'OFF-1', severity: 'high', status: 'escalated' }),
+    incident({ id: 'd', assigned_to: 'OFF-1', severity: 'low', status: 'resolved' }),
+    incident({ id: 'e', assigned_to: 'OFF-2', severity: 'medium', status: 'triaged', region: 'South' }),
+  ];
+
+  const result = summarizeOfficerWorkloads(incidents, officers);
+  const first = result.find((officer) => officer.officer_id === 'OFF-1');
+
+  assert.equal(first.assigned_count, 4);
+  assert.equal(first.pending_count, 1);
+  assert.equal(first.active_count, 2);
+  assert.equal(first.resolved_count, 1);
+  assert.equal(first.weighted_load, 5);
+  assert.equal(first.capacity, 6);
+  assert.equal(first.workload_status, 'stretched');
+  assert.equal(first.is_high_workload, true);
+});
+
+test('filters officer workloads by region and department', () => {
+  const officers = [
+    { officer_id: 'OFF-1', region: 'North', department: 'Cyber' },
+    { officer_id: 'OFF-2', region: 'South', department: 'Traffic' },
+  ];
+
+  const result = summarizeOfficerWorkloads([], officers, {
+    region: 'North',
+    department: 'Cyber',
+  });
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].officer_id, 'OFF-1');
+});
+
+test('returns an empty workload list when no officers match', () => {
+  assert.deepEqual(
+    summarizeOfficerWorkloads([], [], {}),
+    []
   );
 });
