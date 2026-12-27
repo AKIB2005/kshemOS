@@ -78,6 +78,8 @@ export function createIncident({ category, description, region, report_id, linke
     updated_at: now,
     version: 1,
     notes: [],
+    sla_pause: null,
+    sla_history: [],
   };
 }
 
@@ -214,6 +216,70 @@ export function computeCoverage(incidents, staffing) {
   });
 }
 
+// Total approved SLA pause time, including an ongoing pause.
+export function getIncidentSlaPausedDuration(incident, now) {
+  const history = incident.sla_history || [];
+  let pausedAt = null;
+  let total = 0;
+
+  for (const event of history) {
+    if (event.action === 'paused' && pausedAt == null) {
+      pausedAt = event.timestamp;
+    } else if (event.action === 'resumed' && pausedAt != null) {
+      total += Math.max(0, event.timestamp - pausedAt);
+      pausedAt = null;
+    }
+  }
+
+  if (pausedAt != null) {
+    total += Math.max(0, now - pausedAt);
+  }
+
+  return total;
+}
+
+export function pauseIncidentSla(incident, reason, now) {
+  const normalizedReason = String(reason || '').trim();
+
+  if (!normalizedReason) {
+    throw new Error('A reason is required to pause the incident SLA.');
+  }
+  if (!isActive(incident)) {
+    throw new Error('Only active incidents can have their SLA paused.');
+  }
+  if (incident.sla_pause) {
+    throw new Error('The incident SLA is already paused.');
+  }
+
+  return {
+    ...incident,
+    sla_pause: { started_at: now, reason: normalizedReason },
+    sla_history: [
+      ...(incident.sla_history || []),
+      { action: 'paused', timestamp: now, reason: normalizedReason },
+    ],
+  };
+}
+
+export function resumeIncidentSla(incident, now) {
+  if (!incident.sla_pause) {
+    throw new Error('The incident SLA is not currently paused.');
+  }
+
+  return {
+    ...incident,
+    sla_pause: null,
+    sla_history: [
+      ...(incident.sla_history || []),
+      {
+        action: 'resumed',
+        timestamp: now,
+        reason: incident.sla_pause.reason,
+      },
+    ],
+  };
+}
+
 export function escalationReasons(incident, now) {
   if (!isActive(incident)) return [];
   const reasons = [];
@@ -227,7 +293,11 @@ export function escalationReasons(incident, now) {
 
   const target = RESPONSE_TARGET_MINUTES[incident.severity];
   if (target != null && incident.first_response_at == null) {
-    const waited = Math.floor((now - incident.opened_at) / MINUTE);
+    const elapsed = Math.max(
+      0,
+      now - incident.opened_at - getIncidentSlaPausedDuration(incident, now)
+    );
+    const waited = Math.floor(elapsed / MINUTE);
     if (waited > target) {
       reasons.push(`No response for ${formatDuration(waited)} (target ${formatDuration(target)})`);
     }
