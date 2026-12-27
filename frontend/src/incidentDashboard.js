@@ -1,5 +1,5 @@
-/*
- * Operational incident dashboard — incident model and aggregation logic.
+﻿/*
+ * Operational incident dashboard â€” incident model and aggregation logic.
  *
  * Incidents come from citizen reports (see `incidentStore.js`). Every
  * aggregation function only depends on this shape:
@@ -79,7 +79,7 @@ const TITLE_MAX_LENGTH = 80;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-// Nobody is on duty until an officer says so — no assumed staffing.
+// Nobody is on duty until an officer says so â€” no assumed staffing.
 export function defaultStaffing() {
   return REGIONS.map((region) => ({ region, officers_on_duty: 0 }));
 }
@@ -88,7 +88,7 @@ export function deriveTitle(description) {
   const text = (description || '').split(/\s+/).filter(Boolean).join(' ');
   const firstSentence = text.split('. ')[0];
   if (firstSentence.length <= TITLE_MAX_LENGTH) return firstSentence || 'Untitled report';
-  return `${firstSentence.slice(0, TITLE_MAX_LENGTH - 1).trimEnd()}…`;
+  return `${firstSentence.slice(0, TITLE_MAX_LENGTH - 1).trimEnd()}â€¦`;
 }
 
 export function createIncident({ category, description, region, report_id, linked_account, voiceprint_match }, { id, severity, now }) {
@@ -116,8 +116,8 @@ export function createIncident({ category, description, region, report_id, linke
 }
 
 /*
- * Apply officer changes. The first officer action — assigning someone or moving
- * the status off "new" — counts as the first response for response targets.
+ * Apply officer changes. The first officer action â€” assigning someone or moving
+ * the status off "new" â€” counts as the first response for response targets.
  * Empty strings clear `assigned_to` / `linked_account`.
  */
 export function applyIncidentUpdate(incident, changes, now) {
@@ -334,7 +334,7 @@ function wasActiveAt(incident, t) {
 
 /*
  * Backlog and load ratio per region at hourly points over the last `hours`.
- * Assumes current staffing and severity held for the whole window — there is
+ * Assumes current staffing and severity held for the whole window â€” there is
  * no staffing or severity history in the data yet.
  */
 export function computeLoadTrend(incidents, staffing, now, hours = 12) {
@@ -423,6 +423,9 @@ export function getDashboardSnapshot(incidents, staffing, now) {
     generated_at: now,
     headline: {
       active: active.length,
+      pending: active.filter((i) => i.status === 'new').length,
+      escalated: active.filter((i) => i.status === 'escalated').length,
+      resolved: incidents.filter((i) => i.status === 'resolved' || i.resolved_at != null).length,
       critical: active.filter((i) => i.severity === 'critical').length,
       escalating: escalations.length,
       unassigned: active.filter((i) => !i.assigned_to).length,
