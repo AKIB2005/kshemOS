@@ -1,5 +1,5 @@
-/*
- * Operational incident dashboard — incident model and aggregation logic.
+﻿/*
+ * Operational incident dashboard â€” incident model and aggregation logic.
  *
  * Incidents come from citizen reports (see `incidentStore.js`). Every
  * aggregation function only depends on this shape:
@@ -46,7 +46,7 @@ const TITLE_MAX_LENGTH = 80;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-// Nobody is on duty until an officer says so — no assumed staffing.
+// Nobody is on duty until an officer says so â€” no assumed staffing.
 export function defaultStaffing() {
   return REGIONS.map((region) => ({ region, officers_on_duty: 0 }));
 }
@@ -55,7 +55,7 @@ export function deriveTitle(description) {
   const text = (description || '').split(/\s+/).filter(Boolean).join(' ');
   const firstSentence = text.split('. ')[0];
   if (firstSentence.length <= TITLE_MAX_LENGTH) return firstSentence || 'Untitled report';
-  return `${firstSentence.slice(0, TITLE_MAX_LENGTH - 1).trimEnd()}…`;
+  return `${firstSentence.slice(0, TITLE_MAX_LENGTH - 1).trimEnd()}â€¦`;
 }
 
 export function createIncident({ category, description, region, report_id, linked_account, voiceprint_match }, { id, severity, now }) {
@@ -82,8 +82,8 @@ export function createIncident({ category, description, region, report_id, linke
 }
 
 /*
- * Apply officer changes. The first officer action — assigning someone or moving
- * the status off "new" — counts as the first response for response targets.
+ * Apply officer changes. The first officer action â€” assigning someone or moving
+ * the status off "new" â€” counts as the first response for response targets.
  * Empty strings clear `assigned_to` / `linked_account`.
  */
 export function applyIncidentUpdate(incident, changes, now) {
@@ -253,7 +253,7 @@ function wasActiveAt(incident, t) {
 
 /*
  * Backlog and load ratio per region at hourly points over the last `hours`.
- * Assumes current staffing and severity held for the whole window — there is
+ * Assumes current staffing and severity held for the whole window â€” there is
  * no staffing or severity history in the data yet.
  */
 export function computeLoadTrend(incidents, staffing, now, hours = 12) {
@@ -291,6 +291,68 @@ export function computeDemandTrend(incidents, regions, now, windowHours = 6) {
   });
 }
 
+/**
+ * Forecasts next-window incident demand using four completed historical windows.
+ * This is a lightweight baseline, not an automatic incident classifier.
+ */
+export function forecastIncidentDemand(incidents, regions, now, windowHours = 6) {
+  const windowMs = windowHours * HOUR;
+
+  return regions.map((region) => {
+    const historical = Array.from({ length: 4 }, (_, index) => {
+      const end = now - index * windowMs;
+      const start = end - windowMs;
+
+      return incidents.filter((incident) =>
+        incident.region === region &&
+        Number.isFinite(Number(incident.opened_at)) &&
+        incident.opened_at > start &&
+        incident.opened_at <= end
+      );
+    }).reverse();
+
+    const counts = historical.map((window) => window.length);
+    const total = counts.reduce((sum, count) => sum + count, 0);
+
+    const categoryTotals = {};
+    historical.flat().forEach((incident) => {
+      const category = incident.category || 'Uncategorized';
+      categoryTotals[category] = (categoryTotals[category] || 0) + 1;
+    });
+
+    if (total < 3) {
+      return {
+        region,
+        predicted: null,
+        confidence: 'insufficient_data',
+        historical_counts: counts,
+        category_totals: categoryTotals,
+        limitation: 'At least three historical incidents are required.',
+      };
+    }
+
+    const average = total / counts.length;
+    const variance = counts.reduce(
+      (sum, count) => sum + (count - average) ** 2, 0
+    ) / counts.length;
+    const coefficientOfVariation = average > 0
+      ? Math.sqrt(variance) / average
+      : 0;
+
+    return {
+      region,
+      predicted: Math.round(average * 10) / 10,
+      confidence: coefficientOfVariation <= 0.25
+        ? 'high'
+        : coefficientOfVariation <= 0.75
+          ? 'moderate'
+          : 'low',
+      historical_counts: counts,
+      category_totals: categoryTotals,
+      limitation: 'Estimate uses a four-window historical average; sudden changes may not be captured.',
+    };
+  });
+}
 export function filterIncidents(incidents, filters = {}, now = Date.now()) {
   const {
     region, severity, status, category, department,
@@ -506,3 +568,4 @@ export function validateIncidentCsv(csv, existingReportIds = []) {
 
   return { validRows, errors };
 }
+
