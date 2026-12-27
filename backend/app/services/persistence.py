@@ -942,3 +942,15 @@ class SecurityAlertDedupRecord(Base):
     dedup_key: Mapped[str] = mapped_column(String(256), primary_key=True)
     alert_id: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class OfficerAvailabilityRecord(Base):
+    """Officer duty status (Available / Busy / Unavailable) owned by command."""
+
+    __tablename__ = "officer_availability"
+
+    officer_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
