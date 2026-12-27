@@ -13,6 +13,7 @@ import {
   escalationReasons,
   filterIncidents,
   findEscalations,
+  findPotentialDuplicates,
   getDashboardSnapshot,
   incidentsToCsv,
   summarizeBySeverityAndRegion,
@@ -429,4 +430,42 @@ test('combines severity and status filters using AND logic', () => {
     }, NOW).map((i) => i.id),
     ['a']
   );
+});
+
+test('finds potential duplicate incidents using category, region, and reporting time', () => {
+  const candidate = incident({
+    id: 'INC-NEW',
+    category: 'scam_call',
+    region: 'North',
+    opened_at: NOW,
+  });
+
+  const existing = [
+    incident({ id: 'INC-MATCH', category: 'scam_call', region: 'North', opened_at: NOW - 30 * MIN }),
+    incident({ id: 'INC-WRONG-CATEGORY', category: 'phishing', region: 'North', opened_at: NOW }),
+    incident({ id: 'INC-WRONG-REGION', category: 'scam_call', region: 'South', opened_at: NOW }),
+    incident({ id: 'INC-TOO-OLD', category: 'scam_call', region: 'North', opened_at: NOW - 2 * HOUR }),
+    candidate,
+  ];
+
+  const matches = findPotentialDuplicates(candidate, existing);
+
+  assert.deepEqual(matches.map((match) => match.incident.id), ['INC-MATCH']);
+  assert.equal(matches[0].time_difference_minutes, 30);
+  assert.deepEqual(matches[0].match_reasons, ['category', 'region', 'reporting_time']);
+  assert.equal(existing[0].status, 'triaged', 'original report remains unchanged');
+});
+
+test('supports a configurable duplicate detection time window', () => {
+  const candidate = incident({ id: 'NEW', opened_at: NOW });
+  const existing = incident({ id: 'OLD', opened_at: NOW - 90 * MIN });
+
+  assert.equal(findPotentialDuplicates(candidate, [existing]).length, 0);
+  assert.equal(findPotentialDuplicates(candidate, [existing], 120).length, 1);
+});
+
+test('returns no duplicate suggestions for invalid or empty input', () => {
+  assert.deepEqual(findPotentialDuplicates(null, []), []);
+  assert.deepEqual(findPotentialDuplicates(incident({ opened_at: null }), []), []);
+  assert.deepEqual(findPotentialDuplicates(incident({ id: 'NEW' }), []), []);
 });
