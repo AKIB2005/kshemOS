@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.models import (
     Incident,
@@ -320,6 +320,26 @@ def update(
     changes.pop("force", None)
     force = payload.force
     _validate_update(changes, current, principal, force)
+    # Prevent assigning additional active incidents beyond analyst capacity.
+    new_assignee = (changes.get("assigned_to") or "").strip()
+    old_assignee = (current.get("assigned_to") or "").strip()
+    inactive_statuses = {"resolved", "closed", "false_positive"}
+    if (
+        new_assignee
+        and new_assignee != old_assignee
+        and current.get("status") not in inactive_statuses
+    ):
+        workload = incidents.get_analyst_workload()
+        analyst = next(
+            (item for item in workload["analysts"]
+             if item["analyst_id"] == new_assignee),
+            None,
+        )
+        if analyst and analyst["available_capacity"] <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail="Analyst has reached maximum active incident capacity",
+            )
 
     if current.get("lifecycle_state", "open") == "archived":
         raise HTTPException(status_code=409, detail="Archived investigations are read-only")
