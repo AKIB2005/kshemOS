@@ -549,6 +549,7 @@ export function forecastIncidentDemand(incidents, regions, now, windowHours = 6)
       category_totals: categoryTotals,
       limitation: 'Estimate uses a four-window historical average; sudden changes may not be captured.',
     };
+  });
 }
 export function filterIncidents(incidents, filters = {}, now = Date.now()) {
   const {
