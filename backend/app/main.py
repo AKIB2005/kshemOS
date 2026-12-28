@@ -278,6 +278,8 @@ app.include_router(shift_handover.router)
 app.include_router(reputation.router)
 app.include_router(cooloff_guard.router)
 app.include_router(cooloff_guard.policy_cooloff_router)
+from app.routers.coercion_scorer import transcript_coercion_router
+app.include_router(transcript_coercion_router)
 app.include_router(doc_verifier.router)
 app.include_router(voice_safety_hotline.router)
 app.include_router(spatial_intelligence.router)
