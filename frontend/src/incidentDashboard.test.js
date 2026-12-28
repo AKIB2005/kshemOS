@@ -306,6 +306,7 @@ test('excludes paused duration from incident response SLA escalation', () => {
     escalationReasons(paused, later).join(' '),
     /No response for 35m/
   );
+});
 
 test('rejects invalid incident status transitions and missing required reasons', () => {
   const opened = incident({ status: 'new' });
