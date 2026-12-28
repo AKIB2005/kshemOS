@@ -2546,7 +2546,6 @@ class ResolutionReviewRequest(BaseModel):
     feedback: str = Field(min_length=1, max_length=2000)
 
 
-feat/731-webhook-delivery-monitoring
 
      # ============================================================
 
