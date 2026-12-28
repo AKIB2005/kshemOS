@@ -208,6 +208,8 @@ async def api_rate_limit_middleware(request: Request, call_next):
     return await call_next(request)
 
 
+from app.middleware.rate_limit import RateLimitMiddleware
+
 # Permissive CORS for hackathon demo purposes — tighten before any real deployment.
 app.add_middleware(
     CORSMiddleware,
@@ -216,6 +218,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RateLimitMiddleware)
 
 # Register National Cyber Crime Reporting Portal (1930) Bi-directional Gateway
 app.include_router(cfcfrms_router)
