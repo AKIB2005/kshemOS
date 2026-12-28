@@ -265,6 +265,8 @@ app.include_router(sms_header_verifier.router)
 app.include_router(sms_header_verifier.sms_fusion_router)
 from app.routers.safety_cards import safety_rat_router
 app.include_router(safety_rat_router)
+from app.routers.doc_verifier import warrants_router
+app.include_router(warrants_router)
 app.include_router(extension_guardian.router)
 app.include_router(smishing_guard.router)
 app.include_router(shift_handover.router)
