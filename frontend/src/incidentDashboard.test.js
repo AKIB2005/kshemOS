@@ -581,6 +581,7 @@ test('returns an empty workload list when no officers match', () => {
     summarizeOfficerWorkloads([], [], {}),
     []
   );
+});
 
 test('finds potential duplicate incidents using category, region, and reporting time', () => {
   const candidate = incident({
@@ -619,5 +620,4 @@ test('returns no duplicate suggestions for invalid or empty input', () => {
   assert.deepEqual(findPotentialDuplicates(incident({ opened_at: null }), []), []);
   assert.deepEqual(findPotentialDuplicates(incident({ id: 'NEW' }), []), []);
 
-});
-}
+}); 
