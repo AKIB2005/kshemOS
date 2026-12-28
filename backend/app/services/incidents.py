@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import itertools
 import threading
 import time
- feat/730-escalation-approval
 import uuid
 
 
@@ -17,7 +16,6 @@ from sqlalchemy import delete, select
 
 from app.services import idempotency, incident_event_bridge
 from app.services.incident_notifications import dispatch_incident_notifications
- feat/730-escalation-approval
 from app.services import audit
 
 
@@ -131,7 +129,6 @@ def _is_postgres() -> bool:
     return persistence_backend() == "postgres"
 
 
- feat/730-escalation-approval
 _staffing: dict[str, int] = {region: 0 for region in REGIONS}
 _escalation_approvals: dict[str, dict[str, Any]] = {}
 
@@ -1065,8 +1062,6 @@ def sync_queue_items(
     }
 
 
-feat/730-escalation-approval
- feat/730-escalation-approval
 
 
 
@@ -1160,7 +1155,6 @@ def update_impact_assessment(
         if incident is None:
             return None
 
- feat/730-escalation-approval
         if incident.get("status") == "escalated":
             raise ValueError("Incident is already escalated.")
 
@@ -1539,7 +1533,6 @@ def save_triage_record(incident_id: str, triage: dict[str, Any]) -> bool:
         incident["triage"] = dict(triage)
         return True
 
- feat/730-escalation-approval
         _incidents.clear()
         _escalation_approvals.clear()
 
