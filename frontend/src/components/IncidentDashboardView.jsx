@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkApiHealth } from '../utils/apiHealth';
 import { appendLocalAuditEvent } from '../auditVerifier';
 
-import { Clock, Inbox, Radio, WifiOff, ShieldAlert, Users, Network, ArrowRightLeft, X, Filter, RotateCcw, Download } from 'lucide-react';
+import { Clock, Inbox, Radio, WifiOff, ShieldAlert, Users, Network, ArrowRightLeft, Mail, X, Filter, RotateCcw, Download } from 'lucide-react';
 import MutualAidRebalanceView from './jurisdiction/MutualAidRebalanceView';
 import IncidentNotificationConsole from './incidentDashboard/IncidentNotificationConsole';
 import {
