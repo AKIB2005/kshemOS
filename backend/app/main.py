@@ -6,9 +6,12 @@ import time
 import uuid
 from collections import defaultdict, deque
 
+from fastapi.responses import JSONResponse
+from app.routers import region_failover
+from app.routers import threat_intelligence
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+
 
 from app.routers import (
     advisory,

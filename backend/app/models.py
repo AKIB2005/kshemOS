@@ -99,6 +99,7 @@ class CurrencyScanResponse(BaseModel):
     quality_checks: dict
     model_version: str
     analysis_status: str
+    recapture_guidance: list[str] = Field(default_factory=list)
 
 # ---------- Fraud Graph Agent ----------
 
