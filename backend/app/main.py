@@ -108,6 +108,7 @@ from app.routers import (
     tenant_workload,
     threat_intelligence,
     threat_pipeline,
+    training_drills,
     triage,
     upi_inspector,
     url_check,
@@ -238,6 +239,7 @@ app.include_router(geofence.router)
 app.include_router(alerts.router)
 app.include_router(triage.router)
 app.include_router(drills.router)
+app.include_router(training_drills.router)
 app.include_router(multilingual_asr.router)
 app.include_router(live_call_safety.router)
 app.include_router(incident_notifications.router)
