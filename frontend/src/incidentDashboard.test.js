@@ -620,3 +620,4 @@ test('returns no duplicate suggestions for invalid or empty input', () => {
   assert.deepEqual(findPotentialDuplicates(incident({ id: 'NEW' }), []), []);
 
 });
+}
