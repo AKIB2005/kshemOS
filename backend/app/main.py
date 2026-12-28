@@ -16,6 +16,34 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     advisory,
+ feat/731-webhook-delivery-monitoring
+    jurisdiction,
+    response_teams,
+    mutual_aid,
+    geofence,
+    alerts,
+    triage,
+    drills,
+    multilingual_asr,
+    live_call_safety,
+    incident_notifications,
+    official_contacts,
+    dpdp,
+    evidence,
+    evidence_affidavit,
+    cli_spoof,
+    syndicate_triage,
+    mule_freeze,
+ feat/731-webhook-delivery-monitoring
+    webhooks,
+
+    provenance,
+    regional_threat_mesh,
+    takedown,
+    field_seizure,
+    emergency_killswitch,
+    voice_deepfake,
+
     advisory_subscriptions,
     analytics_heatmap,
     audio_forensics,
@@ -118,8 +146,19 @@ from app.routers import (
     voice_fingerprint,
     voice_safety_hotline,
     wallet_inspector,
+ feat/731-webhook-delivery-monitoring
+    job_verify,
+    cyberbullying,
+    email_forensics,
+    impersonation,
+    money_flow,
+    identity_verifier,
+    sim_swap_warning,
+
+
     webhook_security,
     ws_pubsub,
+
     multimedia_verification,
 )
 from app.routers.audit import router as audit_router
@@ -485,6 +524,9 @@ async def audit_api_requests(request: Request, call_next):
 # Register centralized audit API.
 app.include_router(audit_router)
 
+feat/731-webhook-delivery-monitoring
+app.include_router(webhooks.router)
+
 # Case audit-chain routes (/{incident_id}). Included AFTER audit_router so its
 # exact GET /events and GET /integrity routes win over the {incident_id} param.
 app.include_router(audit_export.router)
@@ -549,4 +591,7 @@ async def distributed_trace_middleware(request: Request, call_next):
             _tracing.reset_current_trace(token)
 
 
+feat/731-webhook-delivery-monitoring
+
 app.include_router(maintenance.router)
+

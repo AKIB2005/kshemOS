@@ -287,6 +287,12 @@ class Incident(BaseModel):
     opened_at: int = Field(..., description="Epoch milliseconds")
     first_response_at: Optional[int]
     resolved_at: Optional[int]
+ feat/731-webhook-delivery-monitoring
+ feat/731-webhook-delivery-monitoring
+    resolution_review_status: str = "not_reviewed"
+    resolution_reviews: list[dict] = []
+
+
     resolution_review_status: str = "not_reviewed"
     resolution_reviews: list[dict] = Field(default_factory=list)
     closure_requirements: list[str] = Field(default_factory=list)
@@ -2533,6 +2539,11 @@ class FreezeStatsResponse(BaseModel):
     average_bank_latency_ms: float
     total_amount_protected_inr: float
 
+ feat/731-webhook-delivery-monitoring
+ feat/731-webhook-delivery-monitoring
+ feat/731-webhook-delivery-monitoring
+
+
 
 # ---------- Incident Resolution Quality Reviews ----------
 
@@ -2540,6 +2551,9 @@ class ResolutionReviewRequest(BaseModel):
     decision: Literal["approved", "rejected"]
     documentation_rating: int = Field(ge=1, le=5)
     feedback: str = Field(min_length=1, max_length=2000)
+
+ feat/731-webhook-delivery-monitoring
+feat/731-webhook-delivery-monitoring
 
      # ============================================================
 
@@ -4043,6 +4057,10 @@ class PhishHeuristicEvaluationResponse(BaseModel):
     matched_takedown_notice_id: Optional[str] = None
     recommended_action: str
     killswitch_deep_link: str
+ feat/731-webhook-delivery-monitoring
+ feat/731-webhook-delivery-monitoring
+
+
 
 
 
