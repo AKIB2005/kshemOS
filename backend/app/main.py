@@ -119,6 +119,7 @@ from app.routers import (
     wallet_inspector,
     webhook_security,
     ws_pubsub,
+    multimedia_verification,
 )
 from app.routers.audit import router as audit_router
 from app.security import try_resolve_optional_principal
@@ -249,6 +250,7 @@ app.include_router(cli_spoof.router)
 app.include_router(syndicate_triage.router)
 app.include_router(syndicate_triage.webhook_router)
 app.include_router(mule_freeze.router)
+app.include_router(multimedia_verification.router)
 app.include_router(provenance.router)
 app.include_router(regional_threat_mesh.router)
 app.include_router(takedown.router)
