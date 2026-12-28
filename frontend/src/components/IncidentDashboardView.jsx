@@ -1017,8 +1017,3 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
   );
 
 }
-
-
-
-}
-
