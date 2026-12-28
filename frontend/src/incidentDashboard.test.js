@@ -252,8 +252,6 @@ test('applies officer updates: first response, raised severity, resolve and reop
   const triaged = applyIncidentUpdate(opened, { status: 'triaged' }, NOW);
   assert.equal(triaged.first_response_at, NOW, 'leaving "new" counts as the first response');
 });
-
- feat/778-sla-pause-resume
 test('pauses and resumes incident SLA with mandatory reason and audit history', () => {
   const opened = incident({
     status: 'in_progress',
@@ -533,8 +531,6 @@ test('combines severity and status filters using AND logic', () => {
     ['a']
   );
 });
-
- feat/777-officer-workload-dashboard
 test('summarizes officer workloads, status counts, and high-load flags', () => {
   const officers = [
     { officer_id: 'OFF-1', name: 'Officer One', region: 'North', department: 'Cyber' },
