@@ -287,12 +287,6 @@ class Incident(BaseModel):
     opened_at: int = Field(..., description="Epoch milliseconds")
     first_response_at: Optional[int]
     resolved_at: Optional[int]
- feat/733-resolution-quality-review
-feat/733-resolution-quality-review
-    resolution_review_status: str = "not_reviewed"
-    resolution_reviews: list[dict] = []
-
-
     resolution_review_status: str = "not_reviewed"
     resolution_reviews: list[dict] = Field(default_factory=list)
     closure_requirements: list[str] = Field(default_factory=list)
@@ -2539,8 +2533,6 @@ class FreezeStatsResponse(BaseModel):
     average_bank_latency_ms: float
     total_amount_protected_inr: float
 
- feat/733-resolution-quality-review
- feat/733-resolution-quality-review
 
 # ---------- Incident Resolution Quality Reviews ----------
 
