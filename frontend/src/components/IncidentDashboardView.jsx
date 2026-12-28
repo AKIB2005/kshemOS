@@ -848,8 +848,6 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
 
           <FilterChips
 
-            <FilterChips
-
               filters={filters}
               totalCount={incidents.length}
               matchingCount={visible.length}
