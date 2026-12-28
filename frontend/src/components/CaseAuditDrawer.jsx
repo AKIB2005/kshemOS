@@ -608,14 +608,14 @@ export default function CaseAuditDrawer({
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-mono font-bold text-cyan-300">
-                                        #{entry.sequence} â€¢ {entry.action}
+                                        #{entry.sequence} • {entry.action}
                                     </span>
                                     <span className="font-mono text-[11px] text-slate-400">
                                         {entry.timestamp}
                                     </span>
                                 </div>
                                 <div className="mt-1 text-slate-200">
-                                    <strong>{entry.actor}</strong> ({entry.actor_role}) â€¢{" "}
+                                    <strong>{entry.actor}</strong> ({entry.actor_role}) •{" "}
                                     <span className="font-mono text-slate-300">
                                         {entry.from_state} â†’ {entry.to_state}
                                     </span>
