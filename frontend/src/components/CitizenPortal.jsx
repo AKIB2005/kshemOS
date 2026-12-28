@@ -4,6 +4,10 @@ import { Loader2, CheckCircle2 } from 'lucide-react';
 import RiskGauge from './RiskGauge';
 import { validateCitizenReport } from '../citizenReportValidation.js';
 import {
+  formatReportReceiptText,
+  getReportReceiptFilename,
+} from '../reportReceiptFormatter.js';
+import {
   clearScamCheckHistory,
   loadScamCheckHistory,
   recordScamCheckSummary,
@@ -757,6 +761,29 @@ function ReportForm({ addReport }) {
     URL.revokeObjectURL(url);
   }
 
+  async function copyReportSummary() {
+    const summary = formatReportReceiptText(result, { region, category });
+    if (!summary) return;
+    try {
+      await navigator.clipboard.writeText(summary);
+      setReferenceStatus('Copied!');
+    } catch {
+      setReferenceStatus('Unable to copy summary. Please select and copy it manually.');
+    }
+  }
+
+  function downloadReportSummary() {
+    const summary = formatReportReceiptText(result, { region, category });
+    if (!summary) return;
+    const file = new Blob([summary], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = getReportReceiptFilename(result?.report_id);
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <SectionCard eyebrow="Zero-Click Reporting" title="File a report">
       <div className="grid sm:grid-cols-2 gap-3 mb-2">
@@ -822,6 +849,8 @@ function ReportForm({ addReport }) {
           {result.report_id && <div className="flex flex-wrap gap-2">
             <button type="button" onClick={copyReportReference} className="rounded-lg border border-green-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-green-100">Copy reference</button>
             <button type="button" onClick={downloadReportReference} className="rounded-lg border border-green-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-green-100">Download reference</button>
+            <button type="button" onClick={copyReportSummary} className="rounded-lg border border-green-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-green-100">Copy summary</button>
+            <button type="button" onClick={downloadReportSummary} className="rounded-lg border border-green-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-green-100">Download .txt</button>
           </div>}
           {referenceStatus && <p className="text-xs text-[var(--safe)] font-semibold">{referenceStatus}</p>}
           <p className="text-sm">{result.acknowledgement}</p>
