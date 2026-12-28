@@ -3,6 +3,11 @@ import { Loader2, CheckCircle2 } from 'lucide-react';
 
 import RiskGauge from './RiskGauge';
 import { validateCitizenReport } from '../citizenReportValidation.js';
+import {
+  clearScamCheckHistory,
+  loadScamCheckHistory,
+  recordScamCheckSummary,
+} from '../scamCheckHistory.js';
 
 import { REGIONS } from '../incidentDashboard';
 import { loadJson, saveJson, deleteJson } from '../secureDraftStore.js';
@@ -79,6 +84,7 @@ function ScamCheck() {
   const [transcript, setTranscript] = useState(SAMPLE_TRANSCRIPT);
   const [claim, setClaim] = useState('CBI officer');
   const [result, setResult] = useState(null);
+  const [checkHistory, setCheckHistory] = useState(() => loadScamCheckHistory());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -107,6 +113,7 @@ function ScamCheck() {
       });
 
       setResult(res);
+      setCheckHistory((prev) => recordScamCheckSummary(prev, res, claim));
       await deleteJson(INCIDENT_DRAFT_KEY);
     } catch (e) {
       setError(e.message || 'Unable to analyze this call.');
@@ -253,6 +260,45 @@ function ScamCheck() {
             </div>
           </div>
         </div>
+      )}
+
+      {checkHistory.length > 0 && (
+        <details className="mt-4 rounded-xl border border-[var(--paper-line)] bg-[var(--paper)] p-3 text-xs">
+          <summary className="cursor-pointer font-semibold text-[var(--ink)]">
+            Recent checks ({checkHistory.length})
+          </summary>
+          <div className="mt-2 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ink-text)]/70">
+              <span>Stored locally in this browser (scores only — never transcripts or personal details).</span>
+              <button
+                type="button"
+                onClick={() => setCheckHistory(clearScamCheckHistory())}
+                className="rounded-lg border border-[var(--paper-line)] bg-white px-2.5 py-1 font-semibold text-[var(--alert)] hover:bg-red-50"
+              >
+                Clear history
+              </button>
+            </div>
+            <ul className="space-y-1.5">
+              {checkHistory.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--paper-line)] bg-white px-3 py-2"
+                >
+                  <span className="font-semibold text-[var(--ink)]">{entry.claimLabel}</span>
+                  <span className="font-mono uppercase text-[var(--saffron)]">
+                    {entry.riskScore}/100 ({entry.riskBand})
+                  </span>
+                  <span className="text-[var(--ink-text)]/60">
+                    {entry.matchedCount} signals
+                  </span>
+                  <span className="text-[var(--ink-text)]/50">
+                    {new Date(entry.checkedAt).toLocaleString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
       )}
     </SectionCard>
   );
