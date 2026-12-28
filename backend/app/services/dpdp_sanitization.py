@@ -745,8 +745,6 @@ def detokenize_pii_text(
     }
 
 
-def _init_defaults()
-
 
 # ---------------------------------------------------------------------------
 # Deterministic PII Tokenization & Authorized Detokenization
