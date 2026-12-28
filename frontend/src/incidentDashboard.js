@@ -267,6 +267,53 @@ export function computeCoverage(incidents, staffing) {
   });
 }
 
+ feat/777-officer-workload-dashboard
+export function summarizeOfficerWorkloads(incidents, officers, filters = {}) {
+  const { region, department } = filters;
+
+  return officers
+    .filter((officer) => {
+      if (region && officer.region !== region) return false;
+      if (department && officer.department !== department) return false;
+      return true;
+    })
+    .map((officer) => {
+      const officerId = officer.officer_id ?? officer.id ?? officer.uid;
+      const assigned = incidents.filter(
+        (incident) => incident.assigned_to === officerId
+      );
+
+      const pending = assigned.filter(
+        (incident) => ['new', 'triaged'].includes(incident.status)
+      );
+      const active = assigned.filter(
+        (incident) => ['in_progress', 'escalated'].includes(incident.status)
+      );
+      const resolved = assigned.filter(
+        (incident) => incident.status === 'resolved'
+      );
+
+      const workloadIncidents = assigned.filter(isActive);
+      const load = weightedLoad(workloadIncidents);
+      const capacity = CASE_CAPACITY_PER_OFFICER;
+      const loadRatio = load / capacity;
+
+      return {
+        ...officer,
+        officer_id: officerId,
+        assigned_count: assigned.length,
+        pending_count: pending.length,
+        active_count: active.length,
+        resolved_count: resolved.length,
+        weighted_load: load,
+        capacity,
+        load_ratio: loadRatio,
+        workload_status: coverageStatus(loadRatio),
+        is_high_workload: loadRatio >= LOAD_STRETCHED,
+      };
+    })
+    .sort((a, b) => b.load_ratio - a.load_ratio);
+
 // Default time window for identifying reports that may describe the same incident.
 export const DUPLICATE_WINDOW_MINUTES = 60;
 
@@ -293,6 +340,7 @@ export function findPotentialDuplicates(candidate, incidents, windowMinutes = DU
     time_difference_minutes: Math.abs(existing.opened_at - candidate.opened_at) / MINUTE,
     match_reasons: ['category', 'region', 'reporting_time'],
   }));
+
 }
 
 export function escalationReasons(incident, now) {
