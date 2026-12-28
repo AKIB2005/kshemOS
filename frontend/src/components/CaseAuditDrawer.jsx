@@ -50,7 +50,6 @@ export default function CaseAuditDrawer({
         "Verified mule chain ACC-1002 -> ACC-1004; bank lien notice dispatched."
     );
     const [busy, setBusy] = useState(false);
- feat/786-audit-filter-export
     const [actorFilter, setActorFilter] = useState("");
     const [actionFilter, setActionFilter] = useState("");
     const [resourceFilter, setResourceFilter] = useState("");
@@ -60,7 +59,6 @@ export default function CaseAuditDrawer({
 
     const [saveError, setSaveError] = useState("");
     const [auditSearch, setAuditSearch] = useState("");
-    const [actionFilter, setActionFilter] = useState("all");
     const [roleFilter, setRoleFilter] = useState("all");
     const [dateFrom, setDateFrom] = useState("");
     const [dateTo, setDateTo] = useState("");
