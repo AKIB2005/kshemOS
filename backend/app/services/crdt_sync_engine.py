@@ -98,3 +98,37 @@ class CRDTSyncEngine:
 
 
 crdt_sync_engine = CRDTSyncEngine()
+
+_SEIZURE_LWW_SET: dict[str, dict[str, Any]] = {}
+
+
+def merge_seizure_lww_batch(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Last-Write-Wins (LWW) element set merge for offline field seizure items
+    keyed by device_id and ordered by timestamp_ms.
+    """
+    merged_count = 0
+    conflicts_resolved = 0
+
+    with crdt_sync_engine._lock:
+        for item in items:
+            dev_id = str(item.get("device_id") or item.get("seizure_id") or "DEV-UNKNOWN")
+            ts_ms = int(item.get("timestamp_ms") or 0)
+            existing = _SEIZURE_LWW_SET.get(dev_id)
+
+            if existing is None:
+                _SEIZURE_LWW_SET[dev_id] = {**item, "device_id": dev_id, "timestamp_ms": ts_ms}
+                merged_count += 1
+            elif ts_ms > int(existing.get("timestamp_ms") or 0):
+                _SEIZURE_LWW_SET[dev_id] = {**existing, **item, "device_id": dev_id, "timestamp_ms": ts_ms}
+                merged_count += 1
+                conflicts_resolved += 1
+            elif ts_ms == int(existing.get("timestamp_ms") or 0) and item != existing:
+                conflicts_resolved += 1
+
+    return {
+        "merged_count": merged_count,
+        "conflicts_resolved": conflicts_resolved,
+        "total_devices": len(_SEIZURE_LWW_SET),
+        "merged_state": list(_SEIZURE_LWW_SET.values()),
+    }

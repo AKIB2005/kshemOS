@@ -293,6 +293,8 @@ app.include_router(cfcfrms_outbox.router)
 app.include_router(audit_ledger.router)
 app.include_router(ncrp_drafter.router)
 app.include_router(crdt_sync.router)
+from app.routers.field_seizure import sync_crdt_router
+app.include_router(sync_crdt_router)
 app.include_router(auth_security.router)
 app.include_router(domain_intel.router)
 app.include_router(chunked_evidence.router)
