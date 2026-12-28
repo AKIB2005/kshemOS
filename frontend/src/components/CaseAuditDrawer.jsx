@@ -5,6 +5,7 @@ import {
     getLocalAuditBundle,
     verifyAuditChainLocally,
 } from "../auditVerifier";
+import { recordAuditEvent } from "../recordAuditEvent";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
@@ -49,6 +50,7 @@ export default function CaseAuditDrawer({
         "Verified mule chain ACC-1002 -> ACC-1004; bank lien notice dispatched."
     );
     const [busy, setBusy] = useState(false);
+    const [saveError, setSaveError] = useState("");
     const [auditSearch, setAuditSearch] = useState("");
     const [actionFilter, setActionFilter] = useState("all");
     const [roleFilter, setRoleFilter] = useState("all");
@@ -100,49 +102,26 @@ export default function CaseAuditDrawer({
         const lastState =
             bundle.entries[bundle.entries.length - 1]?.to_state || "open";
 
-        if (API_BASE) {
-            try {
-                const res = await fetch(
-                    `${API_BASE}/api/audit/${encodeURIComponent(cleanId)}/events`,
-                    {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            actor,
-                            actor_role: "officer",
-                            action,
-                            from_state: lastState,
-                            to_state: toState,
-                            metadata: { target_agency: targetAgency },
-                        }),
-                    }
-                );
-                if (res.ok) {
-                    const refreshed = await fetch(
-                        `${API_BASE}/api/audit/${encodeURIComponent(cleanId)}`
-                    );
-                    if (refreshed.ok) {
-                        setBundle(await refreshed.json());
-                        setEngineMode("backend");
-                        setBusy(false);
-                        return;
-                    }
-                }
-            } catch {
-                setEngineMode("local");
-            }
-        }
-
-        const updatedLocal = await appendLocalAuditEvent(cleanId, {
-            actor,
-            actor_role: "officer",
-            action,
-            from_state: lastState,
-            to_state: toState,
-            metadata: { target_agency: targetAgency },
+        setSaveError("");
+        const result = await recordAuditEvent({
+            apiBase: API_BASE,
+            incidentId: cleanId,
+            event: {
+                actor,
+                actor_role: "officer",
+                action,
+                from_state: lastState,
+                to_state: toState,
+                metadata: { target_agency: targetAgency },
+            },
+            appendLocal: appendLocalAuditEvent,
         });
-        setBundle(updatedLocal);
-        setEngineMode("local");
+        if (result.error) {
+            setSaveError(result.error);
+        } else {
+            setBundle(result.bundle);
+            setEngineMode(result.engineMode);
+        }
         setBusy(false);
     }
 
@@ -308,7 +287,10 @@ export default function CaseAuditDrawer({
                         <input
                             type="text"
                             value={incidentId}
-                            onChange={(e) => setIncidentId(e.target.value)}
+                            onChange={(e) => {
+                                setIncidentId(e.target.value);
+                                setSaveError("");
+                            }}
                             className="w-32 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs text-white"
                         />
                     </div>
@@ -545,6 +527,7 @@ export default function CaseAuditDrawer({
                             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
                         />
                     </div>
+ feat/823-multi-agency-collaboration
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-400">
                             Receiving Agency
@@ -559,6 +542,13 @@ export default function CaseAuditDrawer({
                             className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
                         />
                     </div>
+
+                    {saveError && (
+                        <p role="alert" className="text-xs text-red-300">
+                            {saveError}
+                        </p>
+                    )}
+
                     <div className="flex justify-end">
                         <button
                             type="submit"
