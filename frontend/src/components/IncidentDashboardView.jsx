@@ -3,11 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkApiHealth } from '../utils/apiHealth';
 import { appendLocalAuditEvent } from '../auditVerifier';
 
-import { Clock, Inbox, Radio, WifiOff, ShieldAlert, Users, Network, ArrowRightLeft, X, Filter, RotateCcw, Download, Mail } from 'lucide-react';
+import { Clock, Inbox, Radio, WifiOff, ShieldAlert, Users, Network, ArrowRightLeft, X, Filter, RotateCcw, Download } from 'lucide-react';
 import MutualAidRebalanceView from './jurisdiction/MutualAidRebalanceView';
 import IncidentNotificationConsole from './incidentDashboard/IncidentNotificationConsole';
- feat/787-saved-incident-filters
-import { Mail } from 'lucide-react';
 import {
   getSavedIncidentFilters,
   saveIncidentFilter,
@@ -202,94 +200,6 @@ function buildDepartmentAnalytics(incidents, fromDate, toDate) {
     row.total += 1;
     if (incident.assigned_to) row.assigned += 1;
 
- feat/785-bulk-incident-tagging
-export default function IncidentDashboardView({ analystToken = '', externalFeed = null }) {
-  const [bulkSelectedIds, setBulkSelectedIds] = useState([]);
-  const [bulkTag, setBulkTag] = useState('');
-  const [bulkMessage, setBulkMessage] = useState('');
-  const [bulkBusy, setBulkBusy] = useState(false);
-
-  const handleBulkTag = async (operation) => {
-    const tag = bulkTag.trim();
-
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,31}$/.test(tag)) {
-      setBulkMessage('Enter a valid tag (1–32 characters: letters, numbers, spaces, _ or -).');
-      return;
-    }
-
-    const targets = incidents.filter((item) => bulkSelectedIds.includes(item.id));
-    if (!targets.length) {
-      setBulkMessage('Select at least one incident.');
-      return;
-    }
-
-    setBulkBusy(true);
-    setBulkMessage('');
-
-    let updated = 0;
-    let skipped = 0;
-    let failed = 0;
-
-    try {
-      for (const incident of targets) {
-        const existing = Array.isArray(incident.tags) ? incident.tags : [];
-        const hasTag = existing.some(
-          (item) => String(item).toLowerCase() === tag.toLowerCase()
-        );
-
-        if ((operation === 'add' && hasTag) ||
-            (operation === 'remove' && !hasTag)) {
-          skipped++;
-          continue;
-        }
-
-        const tags = operation === 'add'
-          ? [...existing, tag]
-          : existing.filter((item) => String(item).toLowerCase() !== tag.toLowerCase());
-
-        try {
-          const result = await updateIncident(
-            incident.id,
-            { tags },
-            source,
-            incident
-          );
-
-          if (result?._syncStatus === 'conflict') {
-            failed++;
-            continue;
-          }
-
-          await appendLocalAuditEvent(incident.id, {
-            actor: 'Administrator',
-            actor_role: 'admin',
-            action: operation === 'add' ? 'bulk_tags_added' : 'bulk_tags_removed',
-            from_state: incident.status || 'active',
-            to_state: incident.status || 'active',
-            metadata: {
-              tag,
-              operation,
-              selected_count: targets.length,
-            },
-          });
-
-          updated++;
-        } catch {
-          failed++;
-        }
-      }
-
-      await refresh();
-      setBulkMessage(
-        `${operation === 'add' ? 'Add' : 'Remove'} complete: ${updated} updated, ${skipped} unchanged, ${failed} failed.`
-      );
-
-      if (failed === 0) setBulkSelectedIds([]);
-    } finally {
-      setBulkBusy(false);
-    }
-  };
-
     if (incident.status === 'resolved' || incident.resolved_at != null) {
       row.resolved += 1;
       const duration = Number(incident.resolved_at) - Number(incident.opened_at);
@@ -319,8 +229,6 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
   const refresh = externalFeed?.refresh ?? ownFeed.refresh;
   const source = externalFeed?.source ?? ownFeed.source;
 
- feat/787-saved-incident-filters
-  const [filters, setFilters] = useState(NO_FILTERS);
   const [savedFilters, setSavedFilters] = useState([]);
   const [selectedSavedFilterId, setSelectedSavedFilterId] = useState('');
   const [savedFilterName, setSavedFilterName] = useState('');
@@ -369,14 +277,13 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
   });
 
   useEffect(() => {
- feat/787-saved-incident-filters
     setSavedFilters(getSavedIncidentFilters(analystToken));
     setSelectedSavedFilterId('');
     setSavedFilterName('');
     setSavedFilterError('');
   }, [analystToken]);
 
-
+  useEffect(() => {
     localStorage.setItem(WIDGET_LAYOUT_KEY, JSON.stringify(widgetLayout));
   }, [widgetLayout]);
 
@@ -864,7 +771,6 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
             eyebrow="Drill-down"
             title={`Active cases (${visible.length}${visible.length !== incidents.length ? ` of ${incidents.length}` : ''})`}
           >
- feat/787-saved-incident-filters
 
             <div className="mb-4 rounded-xl border border-[var(--navy-line)] bg-[var(--navy-surface)] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1111,7 +1017,6 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
       />
     </div>
   );
- feat/787-saved-incident-filters
 
 }
 
