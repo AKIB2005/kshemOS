@@ -1,5 +1,5 @@
-﻿/*
- * Operational incident dashboard â€” incident model and aggregation logic.
+/*
+ * Operational incident dashboard — incident model and aggregation logic.
  *
  * Incidents come from citizen reports (see `incidentStore.js`). Every
  * aggregation function only depends on this shape:
@@ -79,7 +79,7 @@ const TITLE_MAX_LENGTH = 80;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-// Nobody is on duty until an officer says so â€” no assumed staffing.
+// Nobody is on duty until an officer says so — no assumed staffing.
 export function defaultStaffing() {
   return REGIONS.map((region) => ({ region, officers_on_duty: 0 }));
 }
@@ -88,7 +88,7 @@ export function deriveTitle(description) {
   const text = (description || '').split(/\s+/).filter(Boolean).join(' ');
   const firstSentence = text.split('. ')[0];
   if (firstSentence.length <= TITLE_MAX_LENGTH) return firstSentence || 'Untitled report';
-  return `${firstSentence.slice(0, TITLE_MAX_LENGTH - 1).trimEnd()}â€¦`;
+  return `${firstSentence.slice(0, TITLE_MAX_LENGTH - 1).trimEnd()}…`;
 }
 
 export function createIncident({ category, description, region, report_id, linked_account, voiceprint_match }, { id, severity, now }) {
@@ -111,18 +111,15 @@ export function createIncident({ category, description, region, report_id, linke
     updated_at: now,
     version: 1,
     notes: [],
- feat/778-sla-pause-resume
     sla_pause: null,
     sla_history: [],
-
     status_history: [],
-
   };
 }
 
 /*
- * Apply officer changes. The first officer action â€” assigning someone or moving
- * the status off "new" â€” counts as the first response for response targets.
+ * Apply officer changes. The first officer action — assigning someone or moving
+ * the status off "new" — counts as the first response for response targets.
  * Empty strings clear `assigned_to` / `linked_account`.
  */
 export function applyIncidentUpdate(incident, changes, now) {
@@ -272,7 +269,6 @@ export function computeCoverage(incidents, staffing) {
   });
 }
 
- feat/778-sla-pause-resume
 // Total approved SLA pause time, including an ongoing pause.
 export function getIncidentSlaPausedDuration(incident, now) {
   const history = incident.sla_history || [];
@@ -335,6 +331,54 @@ export function resumeIncidentSla(incident, now) {
       },
     ],
   };
+}
+
+export function summarizeOfficerWorkloads(incidents, officers, filters = {}) {
+  const { region, department } = filters;
+
+  return officers
+    .filter((officer) => {
+      if (region && officer.region !== region) return false;
+      if (department && officer.department !== department) return false;
+      return true;
+    })
+    .map((officer) => {
+      const officerId = officer.officer_id ?? officer.id ?? officer.uid;
+      const assigned = incidents.filter(
+        (incident) => incident.assigned_to === officerId
+      );
+
+      const pending = assigned.filter(
+        (incident) => ['new', 'triaged'].includes(incident.status)
+      );
+      const active = assigned.filter(
+        (incident) => ['in_progress', 'escalated'].includes(incident.status)
+      );
+      const resolved = assigned.filter(
+        (incident) => incident.status === 'resolved'
+      );
+
+      const workloadIncidents = assigned.filter(isActive);
+      const load = weightedLoad(workloadIncidents);
+      const capacity = CASE_CAPACITY_PER_OFFICER;
+      const loadRatio = load / capacity;
+
+      return {
+        ...officer,
+        officer_id: officerId,
+        assigned_count: assigned.length,
+        pending_count: pending.length,
+        active_count: active.length,
+        resolved_count: resolved.length,
+        weighted_load: load,
+        capacity,
+        load_ratio: loadRatio,
+        workload_status: coverageStatus(loadRatio),
+        is_high_workload: loadRatio >= LOAD_STRETCHED,
+      };
+    })
+    .sort((a, b) => b.load_ratio - a.load_ratio);
+}
 
 // Default time window for identifying reports that may describe the same incident.
 export const DUPLICATE_WINDOW_MINUTES = 60;
@@ -362,7 +406,6 @@ export function findPotentialDuplicates(candidate, incidents, windowMinutes = DU
     time_difference_minutes: Math.abs(existing.opened_at - candidate.opened_at) / MINUTE,
     match_reasons: ['category', 'region', 'reporting_time'],
   }));
-
 }
 
 export function escalationReasons(incident, now) {
@@ -408,7 +451,7 @@ function wasActiveAt(incident, t) {
 
 /*
  * Backlog and load ratio per region at hourly points over the last `hours`.
- * Assumes current staffing and severity held for the whole window â€” there is
+ * Assumes current staffing and severity held for the whole window — there is
  * no staffing or severity history in the data yet.
  */
 export function computeLoadTrend(incidents, staffing, now, hours = 12) {
@@ -506,7 +549,6 @@ export function forecastIncidentDemand(incidents, regions, now, windowHours = 6)
       category_totals: categoryTotals,
       limitation: 'Estimate uses a four-window historical average; sudden changes may not be captured.',
     };
-  });
 }
 export function filterIncidents(incidents, filters = {}, now = Date.now()) {
   const {
@@ -726,4 +768,3 @@ export function validateIncidentCsv(csv, existingReportIds = []) {
 
   return { validRows, errors };
 }
-
