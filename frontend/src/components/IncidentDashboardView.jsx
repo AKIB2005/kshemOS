@@ -1,10 +1,20 @@
 import DetectionPerformancePanel from './DetectionPerformancePanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkApiHealth } from '../utils/apiHealth';
+import { appendLocalAuditEvent } from '../auditVerifier';
 
 import { Clock, Inbox, Radio, WifiOff, ShieldAlert, Users, Network, ArrowRightLeft, X, Filter, RotateCcw, Download, Mail } from 'lucide-react';
 import MutualAidRebalanceView from './jurisdiction/MutualAidRebalanceView';
 import IncidentNotificationConsole from './incidentDashboard/IncidentNotificationConsole';
+ feat/787-saved-incident-filters
+import { Mail } from 'lucide-react';
+import {
+  getSavedIncidentFilters,
+  saveIncidentFilter,
+  updateIncidentFilter,
+  deleteIncidentFilter,
+} from '../savedIncidentFilters';
+
 
 import {
   getSyncQueue,
@@ -46,6 +56,18 @@ const NO_FILTERS = {
   query: '',
   sortBy: 'priority',
 };
+
+const DASHBOARD_WIDGETS = [
+  { id: 'security', label: 'Security campaigns' },
+  { id: 'sync', label: 'Sync status' },
+  { id: 'staffing', label: 'Staffing coverage' },
+];
+const DEFAULT_WIDGET_LAYOUT = {
+  security: true,
+  sync: true,
+  staffing: true,
+};
+const WIDGET_LAYOUT_KEY = 'kshemOS_dashboard_widgets_v1';
 
 const FILTER_STRING_KEYS = [
   'region',
@@ -180,6 +202,94 @@ function buildDepartmentAnalytics(incidents, fromDate, toDate) {
     row.total += 1;
     if (incident.assigned_to) row.assigned += 1;
 
+ feat/785-bulk-incident-tagging
+export default function IncidentDashboardView({ analystToken = '', externalFeed = null }) {
+  const [bulkSelectedIds, setBulkSelectedIds] = useState([]);
+  const [bulkTag, setBulkTag] = useState('');
+  const [bulkMessage, setBulkMessage] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const handleBulkTag = async (operation) => {
+    const tag = bulkTag.trim();
+
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,31}$/.test(tag)) {
+      setBulkMessage('Enter a valid tag (1–32 characters: letters, numbers, spaces, _ or -).');
+      return;
+    }
+
+    const targets = incidents.filter((item) => bulkSelectedIds.includes(item.id));
+    if (!targets.length) {
+      setBulkMessage('Select at least one incident.');
+      return;
+    }
+
+    setBulkBusy(true);
+    setBulkMessage('');
+
+    let updated = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    try {
+      for (const incident of targets) {
+        const existing = Array.isArray(incident.tags) ? incident.tags : [];
+        const hasTag = existing.some(
+          (item) => String(item).toLowerCase() === tag.toLowerCase()
+        );
+
+        if ((operation === 'add' && hasTag) ||
+            (operation === 'remove' && !hasTag)) {
+          skipped++;
+          continue;
+        }
+
+        const tags = operation === 'add'
+          ? [...existing, tag]
+          : existing.filter((item) => String(item).toLowerCase() !== tag.toLowerCase());
+
+        try {
+          const result = await updateIncident(
+            incident.id,
+            { tags },
+            source,
+            incident
+          );
+
+          if (result?._syncStatus === 'conflict') {
+            failed++;
+            continue;
+          }
+
+          await appendLocalAuditEvent(incident.id, {
+            actor: 'Administrator',
+            actor_role: 'admin',
+            action: operation === 'add' ? 'bulk_tags_added' : 'bulk_tags_removed',
+            from_state: incident.status || 'active',
+            to_state: incident.status || 'active',
+            metadata: {
+              tag,
+              operation,
+              selected_count: targets.length,
+            },
+          });
+
+          updated++;
+        } catch {
+          failed++;
+        }
+      }
+
+      await refresh();
+      setBulkMessage(
+        `${operation === 'add' ? 'Add' : 'Remove'} complete: ${updated} updated, ${skipped} unchanged, ${failed} failed.`
+      );
+
+      if (failed === 0) setBulkSelectedIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
     if (incident.status === 'resolved' || incident.resolved_at != null) {
       row.resolved += 1;
       const duration = Number(incident.resolved_at) - Number(incident.opened_at);
@@ -191,6 +301,7 @@ function buildDepartmentAnalytics(incidents, fromDate, toDate) {
       row.pending += 1;
     }
   }
+
 
   return [...groups.values()].map((row) => ({
     ...row,
@@ -208,9 +319,17 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
   const refresh = externalFeed?.refresh ?? ownFeed.refresh;
   const source = externalFeed?.source ?? ownFeed.source;
 
+ feat/787-saved-incident-filters
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [savedFilters, setSavedFilters] = useState([]);
+  const [selectedSavedFilterId, setSelectedSavedFilterId] = useState('');
+  const [savedFilterName, setSavedFilterName] = useState('');
+  const [savedFilterError, setSavedFilterError] = useState('');
+
   const [filters, setFilters] = useState(readFiltersFromUrl);
   const [analyticsFrom, setAnalyticsFrom] = useState('');
   const [analyticsTo, setAnalyticsTo] = useState('');
+
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -239,6 +358,30 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
   const [mutualAidModalOpen, setMutualAidModalOpen] = useState(false);
   const [notificationConsoleOpen, setNotificationConsoleOpen] = useState(false);
   const [jointTaskforceMode, setJointTaskforceMode] = useState(false);
+
+  const [widgetLayout, setWidgetLayout] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WIDGET_LAYOUT_KEY) || '{}');
+      return { ...DEFAULT_WIDGET_LAYOUT, ...saved };
+    } catch {
+      return DEFAULT_WIDGET_LAYOUT;
+    }
+  });
+
+  useEffect(() => {
+ feat/787-saved-incident-filters
+    setSavedFilters(getSavedIncidentFilters(analystToken));
+    setSelectedSavedFilterId('');
+    setSavedFilterName('');
+    setSavedFilterError('');
+  }, [analystToken]);
+
+
+    localStorage.setItem(WIDGET_LAYOUT_KEY, JSON.stringify(widgetLayout));
+  }, [widgetLayout]);
+
+
+  const restoreWidgetLayout = () => setWidgetLayout(DEFAULT_WIDGET_LAYOUT);
 
   const casesRef = useRef(null);
 
@@ -340,6 +483,58 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
   function handleResetFilters() {
     setFilters(NO_FILTERS);
     setSelectedId(null);
+  }
+
+
+  function handleSaveIncidentFilter() {
+    try {
+      const saved = saveIncidentFilter(analystToken, savedFilterName, filters);
+      setSavedFilters((current) => [...current, saved]);
+      setSelectedSavedFilterId(saved.id);
+      setSavedFilterName(saved.name);
+      setSavedFilterError('');
+    } catch (error) {
+      setSavedFilterError(error.message);
+    }
+  }
+
+  function handleApplyIncidentFilter() {
+    const saved = savedFilters.find((item) => item.id === selectedSavedFilterId);
+    if (!saved) return;
+    setFilters({ ...NO_FILTERS, ...saved.filters });
+    setSelectedId(null);
+    setSavedFilterName(saved.name);
+    setSavedFilterError('');
+  }
+
+  function handleUpdateIncidentFilter() {
+    try {
+      const updated = updateIncidentFilter(
+        analystToken,
+        selectedSavedFilterId,
+        savedFilterName,
+        filters
+      );
+      setSavedFilters((current) =>
+        current.map((item) => item.id === updated.id ? updated : item)
+      );
+      setSavedFilterError('');
+    } catch (error) {
+      setSavedFilterError(error.message);
+    }
+  }
+
+  function handleDeleteIncidentFilter() {
+    if (!selectedSavedFilterId) return;
+    try {
+      const next = deleteIncidentFilter(analystToken, selectedSavedFilterId);
+      setSavedFilters(next);
+      setSelectedSavedFilterId('');
+      setSavedFilterName('');
+      setSavedFilterError('');
+    } catch (error) {
+      setSavedFilterError(error.message);
+    }
   }
 
   const hasActiveFilters = Boolean(
@@ -514,12 +709,14 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
       )}
 
       {/* Field Units Offline Sync & Connectivity Banner */}
-      <SecurityCampaignPanel />
+      {widgetLayout.security && <SecurityCampaignPanel />}
 
-      <SyncStatusBanner
-        onOpenOutbox={() => setOutboxOpen(true)}
-        onOpenConflict={handleOpenConflict}
-      />
+      {widgetLayout.sync && (
+        <SyncStatusBanner
+          onOpenOutbox={() => setOutboxOpen(true)}
+          onOpenConflict={handleOpenConflict}
+        />
+      )}
 
       <div className="flex justify-end">
         <button
@@ -532,6 +729,35 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
           Export CSV ({visible.length})
         </button>
       </div>
+
+      <section className="rounded-xl border border-[var(--navy-line)] p-3" aria-label="Dashboard widget customization">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-[var(--cream)]">Customize dashboard</span>
+          <button
+            type="button"
+            onClick={restoreWidgetLayout}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--navy-line)] px-2 py-1 text-xs hover:bg-white/5"
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+            Restore defaults
+          </button>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-3">
+          {DASHBOARD_WIDGETS.map((widget) => (
+            <label key={widget.id} className="inline-flex items-center gap-2 text-xs text-[var(--mist)]">
+              <input
+                type="checkbox"
+                checked={widgetLayout[widget.id]}
+                onChange={(event) => setWidgetLayout((current) => ({
+                  ...current,
+                  [widget.id]: event.target.checked,
+                }))}
+              />
+              {widget.label}
+            </label>
+          ))}
+        </div>
+      </section>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <StatTile
@@ -612,23 +838,25 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
         </div>
       )}
 
-      <Panel eyebrow="Staffing pressure" title="Coverage and workload by region">
-        <p className="text-xs text-[var(--mist)] mb-2">
-          Load = severity-weighted open cases (critical {SEVERITY_WEIGHT.critical}, high {SEVERITY_WEIGHT.high}, medium{' '}
-          {SEVERITY_WEIGHT.medium}, low {SEVERITY_WEIGHT.low}) ÷ officers on duty × {CASE_CAPACITY_PER_OFFICER}. Trend
-          lines show the last 12 hours at current staffing.
-        </p>
-        {actionError && <p className="text-sm text-[var(--alert)] mb-2">{actionError}</p>}
-        <CoverageTable
-          coverage={snapshot.coverage}
-          demand={snapshot.demand}
-          loadTrend={snapshot.loadTrend}
-          now={now}
-          filters={filters}
-          onSelectRegion={(region) => drillDown({ region })}
-          onStaffingChange={handleStaffing}
-        />
-      </Panel>
+      {widgetLayout.staffing && (
+        <Panel eyebrow="Staffing pressure" title="Coverage and workload by region">
+          <p className="text-xs text-[var(--mist)] mb-2">
+            Load = severity-weighted open cases (critical {SEVERITY_WEIGHT.critical}, high {SEVERITY_WEIGHT.high}, medium{' '}
+            {SEVERITY_WEIGHT.medium}, low {SEVERITY_WEIGHT.low}) ÷ officers on duty × {CASE_CAPACITY_PER_OFFICER}. Trend
+            lines show the last 12 hours at current staffing.
+          </p>
+          {actionError && <p className="text-sm text-[var(--alert)] mb-2">{actionError}</p>}
+          <CoverageTable
+            coverage={snapshot.coverage}
+            demand={snapshot.demand}
+            loadTrend={snapshot.loadTrend}
+            now={now}
+            filters={filters}
+            onSelectRegion={(region) => drillDown({ region })}
+            onStaffingChange={handleStaffing}
+          />
+        </Panel>
+      )}
 
       {incidents.length > 0 && (
         <div ref={casesRef} className="scroll-mt-20">
@@ -636,7 +864,86 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
             eyebrow="Drill-down"
             title={`Active cases (${visible.length}${visible.length !== incidents.length ? ` of ${incidents.length}` : ''})`}
           >
+ feat/787-saved-incident-filters
+
+            <div className="mb-4 rounded-xl border border-[var(--navy-line)] bg-[var(--navy-surface)] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--cream)]">Saved incident filters</h3>
+              <span className="text-xs text-[var(--mist)]">
+                {savedFilters.length} saved
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                aria-label="Saved filter name"
+                value={savedFilterName}
+                onChange={(event) => setSavedFilterName(event.target.value)}
+                placeholder="Enter filter name"
+                maxLength={60}
+                disabled={!analystToken}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--navy-line)] bg-transparent px-3 py-2 text-sm text-[var(--cream)]"
+              />
+              <button
+                type="button"
+                onClick={handleSaveIncidentFilter}
+                disabled={!analystToken}
+                className="rounded-lg bg-[var(--saffron)] px-3 py-2 text-sm font-semibold text-black disabled:opacity-40"
+              >
+                Save current
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <select
+                aria-label="Choose saved incident filter"
+                value={selectedSavedFilterId}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  setSelectedSavedFilterId(id);
+                  const selectedFilter = savedFilters.find((item) => item.id === id);
+                  setSavedFilterName(selectedFilter?.name || '');
+                  setSavedFilterError('');
+                }}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--navy-line)] bg-[var(--navy-surface)] px-3 py-2 text-sm text-[var(--cream)]"
+              >
+                <option value="">Choose a saved filter</option>
+                {savedFilters.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+
+              <button type="button" onClick={handleApplyIncidentFilter}
+                disabled={!selectedSavedFilterId}
+                className="rounded-lg border border-[var(--navy-line)] px-3 py-2 text-sm text-[var(--cream)] disabled:opacity-40">
+                Apply
+              </button>
+              <button type="button" onClick={handleUpdateIncidentFilter}
+                disabled={!selectedSavedFilterId}
+                className="rounded-lg border border-[var(--navy-line)] px-3 py-2 text-sm text-[var(--cream)] disabled:opacity-40">
+                Update
+              </button>
+              <button type="button" onClick={handleDeleteIncidentFilter}
+                disabled={!selectedSavedFilterId}
+                className="rounded-lg border border-red-500/50 px-3 py-2 text-sm text-red-400 disabled:opacity-40">
+                Delete
+              </button>
+            </div>
+
+            {!analystToken && (
+              <p className="text-xs text-[var(--caution)]">
+                Sign in as an analyst to save personal filters.
+              </p>
+            )}
+            {savedFilterError && (
+              <p role="alert" className="text-sm text-red-400">{savedFilterError}</p>
+            )}
+          </div>
+
+          <FilterChips
+
             <FilterChips
+
               filters={filters}
               totalCount={incidents.length}
               matchingCount={visible.length}
@@ -651,6 +958,71 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
               onFilterChange={handleFilterChange}
             />
 
+            <section className="my-5 rounded-xl border border-[var(--navy-line)] p-4" aria-label="Bulk incident tagging">
+              <h3 className="mb-3 font-semibold">Bulk incident tagging</h3>
+
+              <div className="mb-3 flex flex-wrap gap-2">
+                <input
+                  value={bulkTag}
+                  onChange={(event) => setBulkTag(event.target.value)}
+                  placeholder="Tag (max 32 characters)"
+                  maxLength={32}
+                  aria-label="Tag name"
+                  className="rounded-lg border border-[var(--navy-line)] bg-transparent px-3 py-2"
+                />
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => handleBulkTag('add')}
+                  className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
+                >
+                  Add tag
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => handleBulkTag('remove')}
+                  className="rounded-lg border px-4 py-2 disabled:opacity-50"
+                >
+                  Remove tag
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSelectedIds(visible.map((item) => item.id))}
+                  className="rounded-lg border px-4 py-2"
+                >
+                  Select visible
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSelectedIds([])}
+                  className="rounded-lg border px-4 py-2"
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-2">
+                {visible.map((incident) => (
+                  <label key={incident.id} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={bulkSelectedIds.includes(incident.id)}
+                      onChange={(event) => setBulkSelectedIds((current) =>
+                        event.target.checked
+                          ? [...current, incident.id]
+                          : current.filter((id) => id !== incident.id)
+                      )}
+                    />
+                    <span>{incident.title || incident.id}</span>
+                  </label>
+                ))}
+              </div>
+
+              <p className="mt-2 text-sm" role="status">
+                {bulkSelectedIds.length} incidents selected. {bulkBusy ? 'Updating...' : bulkMessage}
+              </p>
+            </section>
             <div className={`grid gap-5 ${selected ? 'lg:grid-cols-2' : ''}`}>
               <IncidentList
                 incidents={visible}
@@ -739,4 +1111,11 @@ export default function IncidentDashboardView({ analystToken = '', externalFeed 
       />
     </div>
   );
+ feat/787-saved-incident-filters
+
 }
+
+
+
+}
+
