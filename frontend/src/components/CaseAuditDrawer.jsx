@@ -62,7 +62,6 @@ export default function CaseAuditDrawer({
     const [roleFilter, setRoleFilter] = useState("all");
     const [dateFrom, setDateFrom] = useState("");
     const [dateTo, setDateTo] = useState("");
-    const [sortOrder, setSortOrder] = useState("newest");
     const [auditPage, setAuditPage] = useState(1);
     const AUDIT_PAGE_SIZE = 10;
 
@@ -429,7 +428,6 @@ export default function CaseAuditDrawer({
                         )}
                     </div>
 
- feat/786-audit-filter-export
                                         <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 sm:grid-cols-2">
                         <input
                             type="text"
@@ -644,7 +642,6 @@ export default function CaseAuditDrawer({
                             </li>
                         ))}
                     </ol>
- feat/786-audit-filter-export
                     {filteredEntries.length === 0 && (
                         <p className="rounded-lg border border-slate-800 bg-slate-950 p-4 text-center text-xs text-slate-400">
                             No audit entries match the selected filters.
@@ -710,7 +707,6 @@ export default function CaseAuditDrawer({
                             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
                         />
                     </div>
- feat/823-multi-agency-collaboration
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-400">
                             Receiving Agency
