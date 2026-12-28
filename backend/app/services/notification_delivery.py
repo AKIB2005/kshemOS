@@ -1,4 +1,3 @@
-﻿"""Durable notification delivery tracking with persistent idempotency, leases & DLQ replay."""
 from __future__ import annotations
 
 import threading

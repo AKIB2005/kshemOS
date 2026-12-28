@@ -257,6 +257,8 @@ app.include_router(syndicate_honeypot.router)
 app.include_router(telephony_honeypot.router)
 app.include_router(sms_header_verifier.router)
 app.include_router(sms_header_verifier.sms_fusion_router)
+from app.routers.safety_cards import safety_rat_router
+app.include_router(safety_rat_router)
 app.include_router(extension_guardian.router)
 app.include_router(smishing_guard.router)
 app.include_router(shift_handover.router)
@@ -318,6 +320,7 @@ app.include_router(money_flow.router)
 app.include_router(identity_verifier.router)
 app.include_router(sim_swap_warning.router)
 app.include_router(preparedness.router)
+app.include_router(permission_auditor.router)
 
 
 @app.get("/", tags=["Health"])
