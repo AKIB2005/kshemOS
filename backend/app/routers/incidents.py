@@ -1,45 +1,49 @@
- feat/730-escalation-approval
- feat/730-escalation-approval
 import json
 import os
 import secrets
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Depends, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-
-
 from app.models import (
-
+    AlertLifecycleRequest,
     Incident,
-
     IncidentCreateRequest,
-
     IncidentFeedResponse,
-
     IncidentUpdateRequest,
-
+    InvestigationLifecycleRequest,
     RegionStaffing,
-
+    ResolutionReviewRequest,
     StaffingUpdateRequest,
-
     SyncBatchRequest,
-
     SyncBatchResponse,
-
+)
+from app.routers.graph import require_graph_analyst as require_handover_analyst
+from app.security import (
+    Principal,
+    get_current_principal,
+    has_permission,
+    redact_incident,
+    require_create_scope,
+    require_incident_scope,
+    require_region_access,
+)
+from app.services import (
+    audit,
+    evidence as evidence_service,
+    incident_event_bridge,
+    incidents,
+    regional_threat_mesh,
 )
 
-from app.services import incidents
-
-
-
-router = APIRouter(prefix="/api/incidents", tags=["Operational Incident Dashboard"])
-
-
-
-
+router = APIRouter(
+    prefix="/api/incidents",
+    tags=["Operational Incident Dashboard"],
+)
 
 bearer_scheme = HTTPBearer(auto_error=False)
+_incident_reviewer_bearer = HTTPBearer(auto_error=False)
 
 
 def require_escalation_approver(
@@ -86,232 +90,26 @@ def require_escalation_approver(
     raise HTTPException(status_code=401, detail="Invalid approver credentials")
 
 
-@router.post("/{incident_id}/escalation-approvals", status_code=201)
-def request_escalation_approval(incident_id: str, payload: dict):
-    try:
-        result = incidents.create_escalation_approval(
-            incident_id,
-            str(payload.get("reason", "")),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    if result is None:
-        raise HTTPException(status_code=404, detail="Incident not found")
-
-    return result
-
-
-@router.post("/escalation-approvals/{request_id}/decision")
-def decide_escalation(
-    request_id: str,
-    payload: dict,
-    approver_id: str = Depends(require_escalation_approver),
-):
-    try:
-        result = incidents.decide_escalation_approval(
-            request_id,
-            approver_id=approver_id,
-            decision=str(payload.get("decision", "")),
-            reason=str(payload.get("reason", "")),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    if result is None:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-
-    return result
-
-
-@router.get("/escalation-approvals/{request_id}")
-def escalation_approval_status(request_id: str):
-    result = incidents.get_escalation_approval(request_id)
-    if result is None:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-    return result
-
-
-
-@router.get("", response_model=IncidentFeedResponse)
-
-def feed():
-
-    return incidents.get_feed()
-
-
-
-
-
-@router.post("", response_model=Incident, status_code=201)
-
-def create(payload: IncidentCreateRequest):
-
-    return incidents.create_incident(**payload.model_dump())
-
-
-
-
-
-@router.patch("/{incident_id}", response_model=Incident)
-
-def update(incident_id: str, payload: IncidentUpdateRequest):
-
-    # Only fields the client actually sent are applied, so `null` is never
-
-    # mistaken for "clear this field" — clients send "" to clear instead.
-
-    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
-
-    expected_version = payload.expected_version
-
-    force = payload.force or False
-
-    result = incidents.update_incident(
-
-        incident_id,
-
-        changes,
-
-        expected_version=expected_version,
-
-        force=force,
-
-    )
-
-    if result is None:
-
-        raise HTTPException(status_code=404, detail="Incident not found")
-
-    if isinstance(result, dict) and result.get("conflict"):
-
-        raise HTTPException(
-
-            status_code=409,
-
-            detail={
-
-                "message": "Conflict detected: incident was modified on server",
-
-                "conflict": True,
-
-                "server_incident": result["server_incident"],
-
-                "expected_version": result["expected_version"],
-
-                "current_version": result["current_version"],
-
-                "conflicting_fields": result["conflicting_fields"],
-
-            },
-
-        )
-
-    return result
-
-
-
-
-
-@router.post("/sync", response_model=SyncBatchResponse)
-
-def sync_batch(payload: SyncBatchRequest):
-
-    """Mobile offline sync endpoint for field units.
-
-
-
-    Applies queued status updates, incident logs, and new reports created while
-
-    offline. Evaluates concurrency versions to detect conflicts with HQ updates.
-
-    """
-
-    return incidents.sync_queue_items([item.model_dump() for item in payload.items])
-
-
-
-
-
-@router.put("/staffing/{region}", response_model=RegionStaffing)
-
-def update_staffing(region: str, payload: StaffingUpdateRequest):
-
-    if not incidents.set_staffing(region, payload.officers_on_duty):
-
-        raise HTTPException(status_code=404, detail="Unknown region")
-
-    return {"region": region, "officers_on_duty": payload.officers_on_duty}
-
-
-﻿from fastapi import APIRouter, Depends, HTTPException, Query
-
-from datetime import datetime, timezone
-import json as _review_json
-import os as _review_os
-import secrets as _review_secrets
-
-from fastapi import APIRouter, Body as _HandoverBody, Depends, HTTPException, Query
-from fastapi import Depends as _ReviewDepends
-from fastapi import HTTPException as _ReviewHTTPException
-from fastapi import status as _ReviewStatus
-from fastapi.security import HTTPAuthorizationCredentials as _ReviewCredentials
-from fastapi.security import HTTPBearer as _ReviewHTTPBearer
-
-
-from app.models import (
-    AlertLifecycleRequest,
-    Incident,
-    IncidentCreateRequest,
-    IncidentFeedResponse,
-    IncidentUpdateRequest,
-    InvestigationLifecycleRequest,
-    RegionStaffing,
-    ResolutionReviewRequest,
-    StaffingUpdateRequest,
-    SyncBatchRequest,
-    SyncBatchResponse,
-)
-from app.routers.graph import require_graph_analyst as require_handover_analyst
-from app.security import (
-    Principal,
-    get_current_principal,
-    has_permission,
-    redact_incident,
-    require_create_scope,
-    require_incident_scope,
-    require_region_access,
-)
-from app.services import audit, evidence as evidence_service, incident_event_bridge, incidents, regional_threat_mesh
-
-router = APIRouter(
-    prefix="/api/incidents",
-    tags=["Operational Incident Dashboard"],
-)
-
-_incident_reviewer_bearer = _ReviewHTTPBearer(auto_error=False)
-
-
 def require_incident_reviewer(
-    credentials: _ReviewCredentials | None = _ReviewDepends(_incident_reviewer_bearer),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_incident_reviewer_bearer),
 ) -> str:
     if credentials is None:
-        raise _ReviewHTTPException(
-            status_code=_ReviewStatus.HTTP_401_UNAUTHORIZED,
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Reviewer authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    raw_mapping = _review_os.getenv("INCIDENT_REVIEWER_TOKENS", "")
+    raw_mapping = os.getenv("INCIDENT_REVIEWER_TOKENS", "")
 
     try:
-        configured_tokens = _review_json.loads(raw_mapping)
+        configured_tokens = json.loads(raw_mapping)
     except (ValueError, TypeError):
         configured_tokens = None
 
     if not isinstance(configured_tokens, dict):
-        raise _ReviewHTTPException(
-            status_code=_ReviewStatus.HTTP_503_SERVICE_UNAVAILABLE,
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Reviewer authentication is not configured",
         )
 
@@ -324,7 +122,7 @@ def require_incident_reviewer(
             and len(token) >= 32
             and isinstance(reviewer_id, str)
             and reviewer_id.strip()
-            and _review_secrets.compare_digest(
+            and secrets.compare_digest(
                 supplied_token.encode("utf-8"),
                 token.encode("utf-8"),
             )
@@ -332,8 +130,8 @@ def require_incident_reviewer(
             matched_reviewer = reviewer_id.strip()
 
     if matched_reviewer is None:
-        raise _ReviewHTTPException(
-            status_code=_ReviewStatus.HTTP_401_UNAUTHORIZED,
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid reviewer credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
@@ -410,13 +208,59 @@ def _visible_regions(principal: Principal, regions: list[str]) -> list[str]:
     return visible
 
 
+@router.post("/{incident_id}/escalation-approvals", status_code=201)
+def request_escalation_approval(incident_id: str, payload: dict):
+    try:
+        result = incidents.create_escalation_approval(
+            incident_id,
+            str(payload.get("reason", "")),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    return result
+
+
+@router.post("/escalation-approvals/{request_id}/decision")
+def decide_escalation(
+    request_id: str,
+    payload: dict,
+    approver_id: str = Depends(require_escalation_approver),
+):
+    try:
+        result = incidents.decide_escalation_approval(
+            request_id,
+            approver_id=approver_id,
+            decision=str(payload.get("decision", "")),
+            reason=str(payload.get("reason", "")),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+
+    return result
+
+
+@router.get("/escalation-approvals/{request_id}")
+def escalation_approval_status(request_id: str):
+    result = incidents.get_escalation_approval(request_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+    return result
+
+
 @router.get("", response_model=IncidentFeedResponse)
 def feed(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     sort_by: str = Query("created_at"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
-    status: str | None = Query(None),
+    status_filter: str | None = Query(None, alias="status"),
     severity: str | None = Query(None),
     category: str | None = Query(None),
     principal: Principal = Depends(get_current_principal),
@@ -441,10 +285,10 @@ def feed(
             detail=f"Unsupported sort_by field. Choose from: {', '.join(sorted(allowed_sort_fields))}",
         )
 
-    if status:
+    if status_filter:
         visible_incidents = [
             item for item in visible_incidents
-            if item.get("status") == status
+            if item.get("status") == status_filter
         ]
     if severity:
         visible_incidents = [
@@ -606,6 +450,7 @@ def unified_search(
                 })
 
     if record_type in ("all", "threats"):
+        # Draft advisories are restricted to administrators and commanders.
         if principal.role in ("admin", "commander"):
             for item in regional_threat_mesh.list_micro_advisories(
                 status="PUBLISHED_ACTIVE"
@@ -638,7 +483,7 @@ def unified_search(
 def submit_incident_resolution_review(
     incident_id: str,
     request: ResolutionReviewRequest,
-    reviewer_id: str = _ReviewDepends(require_incident_reviewer),
+    reviewer_id: str = Depends(require_incident_reviewer),
 ):
     try:
         review = incidents.submit_resolution_review(
@@ -649,14 +494,14 @@ def submit_incident_resolution_review(
             feedback=request.feedback,
         )
     except ValueError as exc:
-        raise _ReviewHTTPException(
-            status_code=_ReviewStatus.HTTP_409_CONFLICT,
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
 
     if review is None:
-        raise _ReviewHTTPException(
-            status_code=_ReviewStatus.HTTP_404_NOT_FOUND,
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="Incident not found",
         )
 
@@ -678,14 +523,14 @@ def submit_incident_resolution_review(
 
 @router.get("/resolution-reviews/incomplete")
 def list_incomplete_resolution_reviews(
-    reviewer_id: str = _ReviewDepends(require_incident_reviewer),
+    reviewer_id: str = Depends(require_incident_reviewer),
 ):
     return incidents.get_incomplete_resolution_reviews()
 
 
 @router.get("/resolution-reviews/statistics")
 def resolution_review_statistics(
-    reviewer_id: str = _ReviewDepends(require_incident_reviewer),
+    reviewer_id: str = Depends(require_incident_reviewer),
 ):
     return incidents.get_resolution_review_statistics()
 
@@ -694,7 +539,7 @@ def resolution_review_statistics(
 
 @router.post("/shift-handovers", status_code=201)
 def create_analyst_shift_handover(
-    payload: dict = _HandoverBody(...),
+    payload: dict = Body(...),
     analyst_id: str = Depends(require_handover_analyst),
 ):
     outgoing = str(payload.get("outgoing_analyst", "")).strip()
@@ -1019,123 +864,4 @@ def update_staffing(
     require_region_access(region, principal)
     if not incidents.set_staffing(region, payload.officers_on_duty):
         raise HTTPException(status_code=404, detail="Unknown region")
- feat/730-escalation-approval
     return {"region": region, "officers_on_duty": payload.officers_on_duty}
-
-from datetime import datetime, timezone
-from fastapi import Query
-from app.services import evidence as evidence_service
-from app.services import regional_threat_mesh
-@router.get("/search")
-def unified_search(
-    q: str = Query(..., min_length=1, max_length=200),
-    record_type: str = Query("all", pattern="^(all|incidents|evidence|threats)$"),
-    start_date: str | None = None,
-    end_date: str | None = None,
-    principal: Principal = Depends(get_current_principal),
-):
-    """Search authorized incidents, evidence metadata and published threat intelligence."""
-    _require_action(principal, "read")
-
-    term = q.strip().lower()
-    if not term:
-        raise HTTPException(status_code=422, detail="Search query cannot be empty")
-
-    def matches(item):
-        if hasattr(item, "model_dump"):
-            item = item.model_dump()
-        return term in str(item).lower()
-
-    def in_date_range(item, *date_fields):
-        value = next((item.get(field) for field in date_fields if item.get(field)), None)
-        if value is None:
-            return not start_date and not end_date
-        try:
-            if isinstance(value, (int, float)):
-                date_value = datetime.fromtimestamp(
-                    value / 1000 if value > 10_000_000_000 else value,
-                    tz=timezone.utc,
-                ).date()
-            else:
-                date_value = datetime.fromisoformat(
-                    str(value).replace("Z", "+00:00")
-                ).date()
-            if start_date and date_value < datetime.fromisoformat(start_date).date():
-                return False
-            if end_date and date_value > datetime.fromisoformat(end_date).date():
-                return False
-            return True
-        except (ValueError, TypeError, OverflowError):
-            return False
-
-    results = {"incidents": [], "evidence": [], "threats": []}
-
-    if record_type in ("all", "incidents"):
-        for item in incidents.get_feed().get("incidents", []):
-            try:
-                require_incident_scope(principal, item)
-            except HTTPException:
-                continue
-            if matches(item) and in_date_range(item, "opened_at", "updated_at"):
-                results["incidents"].append({
-                    "id": item.get("id"),
-                    "type": "incident",
-                    "title": item.get("title"),
-                    "description": item.get("description"),
-                    "url": f"/incidents/{item.get('id')}",
-                    "record": redact_incident(item, principal),
-                })
-
-    if record_type in ("all", "evidence"):
-        for item in evidence_service.list_evidence():
-            try:
-                incident_id = item.get("incident_id")
-                incident = incidents.get_incident(incident_id) if incident_id else None
-                if not incident:
-                    continue
-                require_region_access(incident.get("region", ""), principal)
-                require_incident_scope(principal, incident)
-            except HTTPException:
-                continue
-
-            if matches(item) and in_date_range(item, "ingested_at", "created_at"):
-                results["evidence"].append({
-                    "id": item.get("id"),
-                    "type": "evidence",
-                    "title": item.get("filename") or item.get("name") or item.get("id"),
-                    "url": f"/evidence/{item.get('id')}",
-                    "record": item,
-                })
-
-    if record_type in ("all", "threats"):
-        # Draft advisories are restricted to administrators and commanders.
-        if principal.role in ("admin", "commander"):
-            for item in regional_threat_mesh.list_micro_advisories(
-                status="PUBLISHED_ACTIVE"
-            ):
-                data = item.model_dump()
-                if matches(data) and in_date_range(data, "drafted_at", "published_at"):
-                    results["threats"].append({
-                        "id": data.get("id"),
-                        "type": "threat",
-                        "title": data.get("title") or data.get("scam_type") or data.get("id"),
-                        "url": f"/threat-mesh/advisories/{data.get('id')}",
-                        "record": data,
-                    })
-
-    return {
-        "query": q,
-        "record_type": record_type,
-        "total": sum(len(items) for items in results.values()),
-        "results": results,
-        "message": (
-            "No matching records found. Try different keywords or adjust your filters."
-            if not any(results.values()) else None
-        ),
-    }
-
-
-
-
-    return {"region": region, "officers_on_duty": payload.officers_on_duty}
-
