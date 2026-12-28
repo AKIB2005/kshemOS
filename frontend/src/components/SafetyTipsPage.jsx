@@ -223,7 +223,7 @@ export default function SafetyTipsPage({ setActiveView }) {
                   </p>
 
                   <div className="mt-3 p-2.5 rounded-xl bg-[var(--paper)]/70 text-xs text-[var(--ink-text)]/80 italic border border-[var(--paper-line)]">
-                    Ã°Å¸â€™Â¡ {item.actionGuidance}
+                    💡 {item.actionGuidance}
                   </div>
                 </div>
 
@@ -309,7 +309,7 @@ export default function SafetyTipsPage({ setActiveView }) {
               }}
               className="px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-amber-100 text-amber-900 border border-amber-200 hover:bg-amber-200 transition-all ml-1"
             >
-              Ã°Å¸â€œÅ¾ {t('directory')}
+              📞 {t('directory')}
             </button>
           </div>
 
