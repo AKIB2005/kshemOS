@@ -567,7 +567,7 @@ export default function FraudGraphView({
                 </span>
                 {activeNode.isHarvested && (
                   <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-bold uppercase text-[9px]">
-                    ðŸ¯ Trapped by Honeypot
+                    🍯 Trapped by Honeypot
                   </span>
                 )}
                 {inspectedNode && (
