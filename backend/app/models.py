@@ -2541,7 +2541,6 @@ class ResolutionReviewRequest(BaseModel):
     documentation_rating: int = Field(ge=1, le=5)
     feedback: str = Field(min_length=1, max_length=2000)
 
- feat/733-resolution-quality-review
      # ============================================================
 
 # OFFLINE-FIRST FIELD SEIZURE & DEVICE TRIAGE COMPANION MODELS
@@ -4044,7 +4043,6 @@ class PhishHeuristicEvaluationResponse(BaseModel):
     matched_takedown_notice_id: Optional[str] = None
     recommended_action: str
     killswitch_deep_link: str
-feat/733-resolution-quality-review
 
 
 
