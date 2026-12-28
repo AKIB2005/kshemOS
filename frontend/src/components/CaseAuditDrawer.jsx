@@ -507,10 +507,7 @@ export default function CaseAuditDrawer({
                             </div>
                         </div>
                     </div>
-<ol className="space-y-2.5">
-                        {filteredEntries.map((entry) => (
-
-                    <div className="mb-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+<div className="mb-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                         <input
                             type="search"
                             value={auditSearch}
