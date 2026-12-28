@@ -111,6 +111,7 @@ from app.routers import (
     sim_swap_warning,
     preparedness,
     permission_auditor,
+    risk_propagation,
 )
 
 
@@ -242,6 +243,7 @@ app.include_router(identity_verifier.router)
 app.include_router(sim_swap_warning.router)
 app.include_router(preparedness.router)
 app.include_router(permission_auditor.router)
+app.include_router(risk_propagation.router)
 
 
 @app.get("/", tags=["Health"])
