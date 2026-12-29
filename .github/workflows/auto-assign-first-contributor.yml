@@ -79,7 +79,7 @@ jobs:
               '',
               'I am temporarily unavailable today, 29 December, due to some unforeseen reasons. This automation is intended to help prevent contributor work from being delayed while I am away.',
               '',
-              'Project guidelines, review requirements, and merge standards remain unchanged. Assignment does not guarantee approval or merging; normal review and quality checks still apply.',
+              'Reviews, difficulty labels, and merging will be handled by me when I return. Until then, this automation is only intended to keep contributor assignments moving; please be patient while pending reviews, labels, and merges wait for my availability.',
               '',
               'I sincerely apologise for the inconvenience caused by my unavailability. Thank you for your patience, understanding, and contribution.'
             ].join('\n');
