@@ -77,11 +77,11 @@ jobs:
             const message = [
               `@${candidate} has been automatically assigned because ${reason}.`,
               '',
-              'The maintainer is temporarily out of station and may have limited availability. This automation is intended to prevent contributor work from being delayed while they are away.',
+              'The maintainer is temporarily out of station and may have limited availability today, 29 December only. This automation is intended to prevent contributor work from being delayed during this period.',
               '',
               'Project guidelines, review requirements, and merge standards remain unchanged. Assignment does not guarantee approval or merging; normal review and quality checks still apply.',
               '',
-              'We apologise for any inconvenience and appreciate your patience and contribution.'
+              'We sincerely apologise for the inconvenience and appreciate your patience and contribution.'
             ].join('\n');
 
             await github.rest.issues.createComment({
