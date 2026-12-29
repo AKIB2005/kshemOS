@@ -333,6 +333,8 @@ app.include_router(voice_safety_hotline.router)
 app.include_router(spatial_intelligence.router)
 app.include_router(analytics_heatmap.router)
 app.include_router(guardian_alert.router)
+from app.routers.complaint_packet import packets_router
+app.include_router(packets_router)
 app.include_router(stage_uniform_inspector.router)
 app.include_router(evidence_vault.router)
 app.include_router(remote_guard.router)
