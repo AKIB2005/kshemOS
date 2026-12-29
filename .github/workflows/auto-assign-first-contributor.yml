@@ -1,0 +1,93 @@
+name: Automatic contributor assignment
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+  pull-requests: write
+  contents: read
+
+jobs:
+  assign-contributor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign the eligible contributor
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue || context.payload.pull_request;
+            if (!issue) {
+              core.info('No issue or pull request payload; skipping.');
+              return;
+            }
+
+            const isBot = (login) => !login || login.endsWith('[bot]') || login === 'github-actions';
+            const repoOwner = context.repo.owner;
+            let candidate = null;
+            let reason = '';
+
+            if (context.eventName === 'issues' || context.eventName === 'pull_request') {
+              candidate = issue.user?.login;
+              reason = context.eventName === 'issues'
+                ? 'the contributor opened the issue'
+                : 'the contributor opened the pull request';
+            } else if (context.eventName === 'issue_comment') {
+              // For maintainer-created issues, assign the first human contributor
+              // who comments. Existing assignees are deliberately left untouched.
+              if (issue.user?.login?.toLowerCase() !== repoOwner.toLowerCase()) {
+                core.info('This issue was not opened by the repository owner; skipping comment-based assignment.');
+                return;
+              }
+              candidate = context.payload.comment?.user?.login;
+              reason = 'the contributor commented on a maintainer-created issue';
+            }
+
+            if (isBot(candidate) || candidate?.toLowerCase() === repoOwner.toLowerCase()) {
+              core.info('The event author is a bot or repository owner; skipping.');
+              return;
+            }
+
+            const number = issue.number;
+            const { data: current } = await github.rest.issues.get({
+              ...context.repo,
+              issue_number: number
+            });
+
+            if (current.state !== 'open') {
+              core.info('Issue or pull request is not open; skipping.');
+              return;
+            }
+            if ((current.assignees || []).length > 0) {
+              core.info('Already assigned; preserving the existing assignee.');
+              return;
+            }
+
+            await github.rest.issues.addAssignees({
+              ...context.repo,
+              issue_number: number,
+              assignees: [candidate]
+            });
+
+            const message = [
+              `@\${candidate} has been automatically assigned because \${reason}.`,
+              '',
+              'The maintainer is temporarily out of station and may have limited availability. This automation is intended to prevent contributor work from being delayed while they are away.',
+              '',
+              'Project guidelines, review requirements, and merge standards remain unchanged. Assignment does not guarantee approval or merging; normal review and quality checks still apply.',
+              '',
+              'We apologise for any inconvenience and appreciate your patience and contribution.'
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: number,
+              body: message
+            });
+
+            core.info(`Assigned ${candidate} to #${number}.`);
