@@ -16,6 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     advisory,
+ feat/726-evidence-integrity-dashboard
+ feat/726-evidence-integrity-dashboard
 
     jurisdiction,
     response_teams,
@@ -34,6 +36,8 @@ from app.routers import (
     cli_spoof,
     syndicate_triage,
     mule_freeze,
+ feat/726-evidence-integrity-dashboard
+ feat/726-evidence-integrity-dashboard
 
     webhooks,
 
@@ -146,6 +150,8 @@ from app.routers import (
     voice_fingerprint,
     voice_safety_hotline,
     wallet_inspector,
+ feat/726-evidence-integrity-dashboard
+ feat/726-evidence-integrity-dashboard
 
     job_verify,
     cyberbullying,
@@ -159,7 +165,10 @@ from app.routers import (
     webhook_security,
     ws_pubsub,
 
+ feat/726-evidence-integrity-dashboard
+
     multimedia_verification,
+
 )
 from app.routers.audit import router as audit_router
 from app.security import try_resolve_optional_principal
@@ -524,7 +533,11 @@ async def audit_api_requests(request: Request, call_next):
 # Register centralized audit API.
 app.include_router(audit_router)
 
+ feat/726-evidence-integrity-dashboard
+feat/726-evidence-integrity-dashboard
+
 feat/731-webhook-delivery-monitoring
+
 app.include_router(webhooks.router)
 
 # Case audit-chain routes (/{incident_id}). Included AFTER audit_router so its
@@ -590,8 +603,11 @@ async def distributed_trace_middleware(request: Request, call_next):
         finally:
             _tracing.reset_current_trace(token)
 
+feat/726-evidence-integrity-dashboard
+ feat/726-evidence-integrity-dashboard
 
 feat/731-webhook-delivery-monitoring
+
 
 app.include_router(maintenance.router)
 
